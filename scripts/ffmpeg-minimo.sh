@@ -41,11 +41,11 @@ EXTRA_GPU=()
 if [ "$SISTEMA" = windows ]; then
   pacman -S --needed --noconfirm \
     mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf make diffutils \
-    mingw-w64-x86_64-x264 mingw-w64-x86_64-lame mingw-w64-x86_64-opus mingw-w64-x86_64-dav1d \
-    mingw-w64-x86_64-zlib mingw-w64-x86_64-ffnvcodec-headers mingw-w64-x86_64-amf-headers \
-    mingw-w64-x86_64-libvpl
-  # Intel Quick Sync (libvpl) y AMD (AMF) además de NVIDIA
-  EXTRA_GPU=(--enable-amf --enable-libvpl --enable-encoder=h264_amf,h264_qsv)
+    mingw-w64-x86_64-libx264 mingw-w64-x86_64-lame mingw-w64-x86_64-opus mingw-w64-x86_64-dav1d \
+    mingw-w64-x86_64-zlib mingw-w64-x86_64-ffnvcodec-headers mingw-w64-x86_64-amf-headers
+  # AMD (AMF) además de NVIDIA. Intel Quick Sync necesita libvpl, que no se puede
+  # enlazar estática: en equipos Intel se comprime con el procesador.
+  EXTRA_GPU=(--enable-amf --enable-encoder=h264_amf)
   ESTATICO=(--extra-ldflags=-static --extra-ldexeflags=-static)
 else
   if [ ! -f "$PREFIJO/lib/libdav1d.a" ]; then
