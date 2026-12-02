@@ -14,6 +14,9 @@ const api = {
   anadir: (rutas) => invoke("anadir", { rutas }),
   archivosIniciales: () => invoke("archivos_iniciales"),
   cancelar: (id) => invoke("cancelar", { id: id ?? null }),
+  datosRevision: (id) => invoke("datos_revision", { id }),
+  verFotograma: (id, fotograma, plan) => invoke("ver_fotograma", { id, fotograma, plan }),
+  guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
   mostrar: (ruta) => invoke("mostrar", { ruta }),
   abrir: (ruta) => invoke("abrir", { ruta }),
   version: () => invoke("version"),
@@ -30,6 +33,7 @@ const ICONOS = {
   audio: '<svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>',
 };
 const TERMINADO = ["listo", "error", "cancelado"];
+const PLAN_VACIO = { visibles: [], manuales: [], efecto: null };
 
 /** id -> { datos, fase, avance, caras, salida, mensaje, voz, li } */
 const items = new Map();
@@ -37,7 +41,7 @@ let ajustes;
 
 // ------------------------------------------------------------------ ajustes
 function pintarAjustes() {
-  document.querySelectorAll(".segmentos").forEach((grupo) => {
+  document.querySelectorAll(".ajustes .segmentos").forEach((grupo) => {
     const clave = grupo.dataset.clave;
     grupo.querySelectorAll("button").forEach((b) => {
       const sel = String(ajustes[clave]) === b.dataset.valor;
@@ -50,24 +54,37 @@ function pintarAjustes() {
   $("btnSalidaOriginal").hidden = !ajustes.carpetaSalida;
 }
 
+/** Grupo de botones que funciona como un grupo de radio (también con las flechas). */
+function grupoRadio(grupo, alElegir) {
+  const botones = [...grupo.querySelectorAll("button")];
+  botones.forEach((b, i) => {
+    b.addEventListener("click", () => alElegir(b));
+    b.addEventListener("keydown", (e) => {
+      const d = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      alElegir(botones[(i + d + botones.length) % botones.length]);
+    });
+  });
+}
+
+function marcarRadio(grupo, valor) {
+  grupo.querySelectorAll("button").forEach((b) => {
+    const sel = b.dataset.valor === String(valor);
+    b.setAttribute("aria-checked", String(sel));
+    b.tabIndex = sel ? 0 : -1;
+  });
+}
+
 function prepararSegmentos() {
-  document.querySelectorAll(".segmentos").forEach((grupo) => {
+  document.querySelectorAll(".ajustes .segmentos").forEach((grupo) => {
     const clave = grupo.dataset.clave;
-    const botones = [...grupo.querySelectorAll("button")];
-    const elegir = async (b) => {
-      ajustes = await api.guardarAjustes({ [clave]: b.dataset.valor });
+    grupoRadio(grupo, async (b) => {
+      const v = b.dataset.valor;
+      ajustes = await api.guardarAjustes({ [clave]: v === "true" ? true : v === "false" ? false : v });
       pintarAjustes();
       b.focus();
-    };
-    botones.forEach((b, i) => {
-      b.addEventListener("click", () => elegir(b));
-      // flechas para moverse dentro del grupo (como un grupo de radio)
-      b.addEventListener("keydown", (e) => {
-        const d = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
-        if (!d) return;
-        e.preventDefault();
-        elegir(botones[(i + d + botones.length) % botones.length]);
-      });
     });
   });
 }
@@ -91,6 +108,10 @@ function textoEstado(e) {
         partes.push(e.caras ? `${e.caras} ${e.caras === 1 ? t("caraTapada") : t("carasTapadas")}` : t("sinCaras"));
       if (e.datos.tipo !== "imagen" && e.voz !== "ninguna") partes.push(t("vozCambiada"));
       return [t("listo"), ...partes].join(" · ");
+    }
+    case "revision": {
+      const n = e.caras ?? 0;
+      return t("paraRevisar", { caras: n === 1 ? t("caraEncontrada") : t("carasEncontradas", { n }) });
     }
     case "cancelado":
       return t("cancelado");
@@ -148,7 +169,13 @@ function pintarItem(e) {
   e.li.querySelector(".barra > div").style.width = `${pesoFase(e) * 100}%`;
   const acc = e.li.querySelector(".item-acciones");
   acc.replaceChildren();
-  if (e.fase === "listo" && e.salida) {
+  if (e.fase === "revision") {
+    acc.append(
+      boton(t("descartar"), "fantasma peligro", () => api.cancelar(e.datos.id)),
+      boton(t("guardar"), "", () => guardarSinCambios(e)),
+      boton(t("revisar"), "primario", () => abrirRevision(e.datos.id)),
+    );
+  } else if (e.fase === "listo" && e.salida) {
     acc.append(
       boton(t("abrir"), "fantasma", () => api.abrir(e.salida)),
       boton(t("mostrar"), "", () => api.mostrar(e.salida)),
@@ -163,12 +190,16 @@ function pintarResumen() {
   const todos = [...items.values()];
   const activos = todos.filter((e) => !TERMINADO.includes(e.fase)).length;
   const hechos = todos.filter((e) => e.fase === "listo").length;
+  const enRevision = todos.filter((e) => e.fase === "revision").length;
+  $("btnGuardarTodo").hidden = enRevision < 2;
+  $("btnGuardarTodo").textContent = t("guardarTodo", { n: enRevision });
   $("vacio").hidden = todos.length > 0;
   $("zona").classList.toggle("compacta", todos.length > 0);
   $("contador").textContent = todos.length ? t("listos", { hechos, total: todos.length }) : "";
   $("btnCancelarTodo").hidden = activos === 0;
   $("btnLimpiar").hidden = todos.length === activos;
-  document.title = activos ? `Ombra · ${t("enProceso", { n: activos })}` : "Ombra";
+  const procesando = activos - enRevision;
+  document.title = procesando ? `Ombra · ${t("enProceso", { n: procesando })}` : "Ombra";
 }
 
 function avisar(t) {
@@ -232,6 +263,520 @@ function cambiarIdioma(codigo) {
   pintarAjustes();
   for (const e of items.values()) pintarItem(e);
   pintarResumen();
+  if (rev.datos) pintarRevisionCompleta();
+}
+
+// ------------------------------------------------------------------ revisión
+/**
+ * Pantalla de revisión: enseña lo encontrado y deja decidir qué se tapa.
+ * Las coordenadas de cajas y zonas van siempre en píxeles del original.
+ */
+const rev = {
+  id: null,
+  datos: null,
+  visibles: new Set(),
+  manuales: [],
+  efecto: null,
+  f: 0,
+  ver: "comparar",
+  cajas: [],
+  peticion: 0,
+  espera: null,
+  resaltada: null,
+  autoAbrir: true,
+  foco: null,
+};
+
+function planActual() {
+  return {
+    visibles: [...rev.visibles],
+    manuales: rev.manuales.map(({ caja, desde, hasta }) => ({ caja, desde, hasta })),
+    efecto: rev.efecto,
+  };
+}
+
+function guardarSinCambios(e) {
+  api.guardarRevision(e.datos.id, PLAN_VACIO).catch((err) => avisar(String(err)));
+  e.fase = "espera";
+  pintarItem(e);
+}
+
+function pendientesDeRevision() {
+  return [...items.values()].filter((e) => e.fase === "revision" && e.datos.id !== rev.id);
+}
+
+function reloj(seg) {
+  const s = Math.max(0, Math.floor(seg));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+const segundoDe = (f) => (rev.datos?.fps ? f / rev.datos.fps : 0);
+const esVideo = () => rev.datos?.tipo === "video";
+const ultimo = () => Math.max(0, (rev.datos?.fotogramas ?? 1) - 1);
+const numeroCara = (id) => rev.datos.caras.findIndex((c) => c.id === id) + 1;
+
+async function abrirRevision(id) {
+  const e = items.get(id);
+  if (!e || e.fase !== "revision") return;
+  let datos;
+  try {
+    datos = await api.datosRevision(id);
+  } catch (err) {
+    avisar(String(err));
+    return;
+  }
+  if (!rev.id) rev.foco = document.activeElement;
+  Object.assign(rev, {
+    id,
+    datos,
+    visibles: new Set(),
+    manuales: [],
+    efecto: datos.efecto,
+    f: datos.caras[0]?.primera ?? 0,
+    cajas: [],
+    resaltada: null,
+  });
+  $("revNombre").textContent = datos.nombre;
+  $("revNombre").title = e.datos.ruta;
+  $("revTiempo").hidden = !esVideo();
+  $("revFotograma").max = ultimo();
+  $("revOriginal").removeAttribute("src");
+  $("revTapada").removeAttribute("src");
+  $("revision").hidden = false;
+  document.body.classList.add("con-revision");
+  encajar();
+  pintarRevisionCompleta();
+  pedirFotograma(true);
+  $("revGuardar").focus();
+}
+
+function cerrarRevision() {
+  if (!rev.id) return;
+  clearTimeout(rev.espera);
+  rev.id = null;
+  rev.datos = null;
+  rev.peticion++;
+  $("revision").hidden = true;
+  document.body.classList.remove("con-revision");
+  rev.foco?.focus?.();
+}
+
+/** Abre la siguiente revisión pendiente (si hay), o cierra. */
+function seguirOCerrar() {
+  const siguiente = pendientesDeRevision()[0];
+  cerrarRevision();
+  if (siguiente) abrirRevision(siguiente.datos.id);
+}
+
+async function guardarRevisionActual() {
+  const id = rev.id;
+  try {
+    await api.guardarRevision(id, planActual());
+  } catch (err) {
+    avisar(String(err));
+  }
+  const e = items.get(id);
+  if (e) {
+    e.fase = "espera";
+    pintarItem(e);
+  }
+  seguirOCerrar();
+}
+
+/** Pide el fotograma actual (con un pequeño retraso si se está arrastrando). */
+function pedirFotograma(ya = false) {
+  clearTimeout(rev.espera);
+  if (!rev.id) return;
+  if (!ya) {
+    rev.espera = setTimeout(() => pedirFotograma(true), 90);
+    return;
+  }
+  const n = ++rev.peticion;
+  const cargando = setTimeout(() => n === rev.peticion && ($("revCargando").hidden = false), 200);
+  api
+    .verFotograma(rev.id, rev.f, planActual())
+    .then((v) => {
+      if (n !== rev.peticion) return;
+      $("revError").hidden = true;
+      $("revOriginal").src = v.original;
+      $("revTapada").src = v.tapada;
+      rev.cajas = v.cajas;
+      pintarCapa();
+    })
+    .catch((err) => {
+      if (n !== rev.peticion) return;
+      $("revError").textContent = `${t("noMostrar")} ${err}`;
+      $("revError").hidden = false;
+    })
+    .finally(() => {
+      clearTimeout(cargando);
+      if (n === rev.peticion) $("revCargando").hidden = true;
+    });
+}
+
+function irA(f) {
+  if (!rev.datos) return;
+  rev.f = Math.min(ultimo(), Math.max(0, Math.round(f)));
+  pintarTiempo();
+  pedirFotograma();
+}
+
+/** Encaja el marco de la imagen en el espacio libre, sin deformarla. */
+function encajar() {
+  if (!rev.datos) return;
+  const caja = $("revEscenario").getBoundingClientRect();
+  const k = Math.min(caja.width / rev.datos.ancho, caja.height / rev.datos.alto);
+  $("revMarco").style.width = `${Math.max(1, rev.datos.ancho * k)}px`;
+  $("revMarco").style.height = `${Math.max(1, rev.datos.alto * k)}px`;
+}
+
+function pintarVista() {
+  marcarRadio($("revVer"), rev.ver);
+  const x = rev.ver === "original" ? 0 : rev.ver === "resultado" ? 100 : Number($("revComparar").value);
+  $("revTapada").style.clipPath = `inset(0 ${100 - x}% 0 0)`;
+  $("revDivisor").style.left = `${x}%`;
+  $("revMarco").dataset.ver = rev.ver;
+  $("revCompararFila").hidden = rev.ver !== "comparar";
+}
+
+function pintarTiempo() {
+  if (!esVideo()) return;
+  $("revFotograma").value = rev.f;
+  $("revReloj").textContent = `${reloj(segundoDe(rev.f))} / ${reloj(segundoDe(ultimo() + 1))}`;
+  document.querySelectorAll(".rev-cursor").forEach((c) => (c.style.left = `${(rev.f / Math.max(1, ultimo())) * 100}%`));
+}
+
+/** Porcentaje (0..100) de un valor en píxeles del original. */
+const pctX = (x) => (x / rev.datos.ancho) * 100;
+const pctY = (y) => (y / rev.datos.alto) * 100;
+
+function situar(el, [x1, y1, x2, y2]) {
+  el.style.left = `${pctX(x1)}%`;
+  el.style.top = `${pctY(y1)}%`;
+  el.style.width = `${pctX(x2 - x1)}%`;
+  el.style.height = `${pctY(y2 - y1)}%`;
+}
+
+function alternarCara(id) {
+  if (rev.visibles.has(id)) rev.visibles.delete(id);
+  else rev.visibles.add(id);
+  pintarCaras();
+  pintarResumenRevision();
+  pedirFotograma(true);
+}
+
+/** Recuadros sobre la imagen: caras (se pulsan) y zonas añadidas (se quitan). */
+function pintarCapa() {
+  if (!rev.datos) return;
+  const capa = $("revCapa");
+  capa.querySelectorAll(".rev-caja").forEach((c) => c.remove());
+  for (const c of rev.cajas) {
+    const b = document.createElement("button");
+    b.type = "button";
+    const visible = rev.visibles.has(c.cara);
+    b.className = "rev-caja" + (visible ? " visible" : "") + (rev.resaltada === c.cara ? " resaltada" : "");
+    const nombre = t("caraN", { n: numeroCara(c.cara) });
+    b.setAttribute("aria-label", t("revCaraAria", { nombre, estado: visible ? t("aLaVista") : t("tapada") }));
+    b.title = nombre;
+    b.innerHTML = `<span class="rev-caja-num">${numeroCara(c.cara)}</span>`;
+    situar(b, c.caja);
+    b.addEventListener("click", () => alternarCara(c.cara));
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    capa.append(b);
+  }
+  rev.manuales.forEach((z, i) => {
+    if (rev.f < z.desde || rev.f > z.hasta) return;
+    const d = document.createElement("div");
+    d.className = "rev-caja manual";
+    situar(d, z.caja);
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "rev-quitar";
+    x.title = t("quitarZona");
+    x.setAttribute("aria-label", `${t("quitarZona")} ${i + 1}`);
+    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+    x.addEventListener("pointerdown", (e) => e.stopPropagation());
+    x.addEventListener("click", () => quitarZona(i));
+    d.append(x);
+    capa.append(d);
+  });
+}
+
+function quitarZona(i) {
+  rev.manuales.splice(i, 1);
+  pintarZonas();
+  pintarResumenRevision();
+  pedirFotograma(true);
+}
+
+/** Arrastrar sobre la imagen dibuja una zona nueva para tapar. */
+function prepararDibujo() {
+  const capa = $("revCapa");
+  let inicio = null;
+  let marco = null;
+  let fantasma = null;
+  const punto = (e) => ({
+    x: Math.min(1, Math.max(0, (e.clientX - marco.left) / marco.width)) * rev.datos.ancho,
+    y: Math.min(1, Math.max(0, (e.clientY - marco.top) / marco.height)) * rev.datos.alto,
+  });
+  const caja = (a, b) => [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  capa.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !rev.datos) return;
+    marco = capa.getBoundingClientRect();
+    inicio = punto(e);
+    capa.setPointerCapture(e.pointerId);
+    fantasma = document.createElement("div");
+    fantasma.className = "rev-caja manual dibujando";
+    capa.append(fantasma);
+    situar(fantasma, caja(inicio, inicio));
+  });
+  capa.addEventListener("pointermove", (e) => {
+    if (inicio) situar(fantasma, caja(inicio, punto(e)));
+  });
+  const terminar = (e) => {
+    if (!inicio) return;
+    const c = caja(inicio, punto(e));
+    inicio = null;
+    fantasma.remove();
+    // un clic suelto no es una zona
+    const minimo = Math.max(rev.datos.ancho, rev.datos.alto) * 0.012;
+    if (c[2] - c[0] < minimo || c[3] - c[1] < minimo) return;
+    rev.manuales.push({ caja: c, desde: 0, hasta: ultimo() });
+    pintarZonas();
+    pintarResumenRevision();
+    pedirFotograma(true);
+  };
+  capa.addEventListener("pointerup", terminar);
+  capa.addEventListener("pointercancel", () => {
+    inicio = null;
+    fantasma?.remove();
+  });
+}
+
+/** Marcas de una línea de tiempo: tramos [[desde, hasta]] en fotogramas. */
+function lineaTiempo(tramos, clase) {
+  const d = document.createElement("div");
+  d.className = clase;
+  const total = Math.max(1, ultimo());
+  for (const [a, b] of tramos) {
+    const s = document.createElement("span");
+    s.style.left = `${(a / total) * 100}%`;
+    s.style.width = `${Math.max(0.4, ((b - a + 1) / (total + 1)) * 100)}%`;
+    d.append(s);
+  }
+  const cursor = document.createElement("i");
+  cursor.className = "rev-cursor";
+  d.append(cursor);
+  return d;
+}
+
+function pintarCaras() {
+  if (!rev.datos) return;
+  const lista = $("revListaCaras");
+  lista.replaceChildren();
+  const { caras } = rev.datos;
+  $("revSinCaras").hidden = caras.length > 0;
+  $("revTodas").hidden = caras.length < 2;
+  const todasTapadas = rev.visibles.size === 0;
+  $("revTodas").textContent = todasTapadas ? t("destaparTodas") : t("taparTodas");
+  caras.forEach((c, i) => {
+    const visible = rev.visibles.has(c.id);
+    const li = document.createElement("li");
+    li.className = "rev-cara" + (visible ? " visible" : "");
+    const ir = document.createElement("button");
+    ir.type = "button";
+    ir.className = "rev-mini";
+    ir.title = esVideo() ? t("irACara") : t("caraN", { n: i + 1 });
+    ir.setAttribute("aria-label", ir.title);
+    if (c.miniatura) {
+      const img = document.createElement("img");
+      img.src = c.miniatura;
+      img.alt = "";
+      ir.append(img);
+    }
+    ir.addEventListener("click", () => esVideo() && irA(c.primera));
+    const texto = document.createElement("div");
+    texto.className = "rev-cara-texto";
+    const nombre = document.createElement("div");
+    nombre.className = "rev-cara-nombre";
+    nombre.textContent = t("caraN", { n: i + 1 });
+    texto.append(nombre);
+    if (esVideo()) {
+      const cuando = document.createElement("div");
+      cuando.className = "rev-cara-sub";
+      cuando.textContent = t("apareceEn", { tiempo: reloj(segundoDe(c.primera)) });
+      texto.append(cuando, lineaTiempo(c.tramos, "rev-pista-cara"));
+    }
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "rev-interruptor";
+    sw.setAttribute("aria-pressed", String(!visible));
+    sw.setAttribute("aria-label", t("revCaraAria", { nombre: nombre.textContent, estado: visible ? t("aLaVista") : t("tapada") }));
+    sw.innerHTML = "<span></span>";
+    sw.append(document.createTextNode(visible ? t("aLaVista") : t("tapada")));
+    sw.addEventListener("click", () => alternarCara(c.id));
+    li.append(ir, texto, sw);
+    li.addEventListener("mouseenter", () => resaltar(c.id));
+    li.addEventListener("mouseleave", () => resaltar(null));
+    lista.append(li);
+  });
+  pintarMarcas();
+  pintarTiempo();
+}
+
+function resaltar(id) {
+  rev.resaltada = id;
+  pintarCapa();
+}
+
+/** Marcas de todas las caras sobre la barra del vídeo. */
+function pintarMarcas() {
+  if (!esVideo()) return;
+  const marcas = $("revMarcas");
+  marcas.replaceChildren();
+  const tramos = rev.datos.caras.flatMap((c) => (rev.visibles.has(c.id) ? [] : c.tramos));
+  for (const z of rev.manuales) tramos.push([z.desde, z.hasta]);
+  marcas.append(...lineaTiempo(tramos, "x").childNodes);
+}
+
+function pintarZonas() {
+  const lista = $("revListaZonas");
+  lista.replaceChildren();
+  $("revSinZonas").hidden = rev.manuales.length > 0;
+  rev.manuales.forEach((z, i) => {
+    const li = document.createElement("li");
+    li.className = "rev-zona";
+    const cab = document.createElement("div");
+    cab.className = "rev-zona-cab";
+    const nombre = document.createElement("span");
+    nombre.className = "rev-cara-nombre";
+    nombre.textContent = t("zonaN", { n: i + 1 });
+    const quitar = boton(t("quitar"), "fantasma peligro", () => quitarZona(i));
+    cab.append(nombre, quitar);
+    li.append(cab);
+    if (esVideo()) {
+      const cuando = document.createElement("div");
+      cuando.className = "rev-cara-sub";
+      cuando.textContent =
+        z.desde === 0 && z.hasta === ultimo()
+          ? t("todoElVideo")
+          : t("desdeHasta", { desde: reloj(segundoDe(z.desde)), hasta: reloj(segundoDe(z.hasta + 1)) });
+      const acciones = document.createElement("div");
+      acciones.className = "rev-zona-acciones";
+      const cambiar = (campo) => () => {
+        z[campo] = rev.f;
+        if (z.desde > z.hasta) [z.desde, z.hasta] = campo === "desde" ? [z.desde, ultimo()] : [0, z.hasta];
+        pintarZonas();
+        pedirFotograma(true);
+      };
+      acciones.append(
+        boton(t("empiezaAqui"), "", cambiar("desde")),
+        boton(t("terminaAqui"), "", cambiar("hasta")),
+      );
+      li.append(cuando, lineaTiempo([[z.desde, z.hasta]], "rev-pista-cara manual"), acciones);
+    }
+    lista.append(li);
+  });
+  pintarMarcas();
+  pintarTiempo();
+}
+
+function pintarResumenRevision() {
+  if (!rev.datos) return;
+  const total = rev.datos.caras.length;
+  const n = total - rev.visibles.size;
+  const z = rev.manuales.length;
+  const partes = [];
+  if (total) partes.push(t("resumen", { n, total }));
+  if (z) partes.push(z === 1 ? t("resumenZona") : t("resumenZonas", { n: z }));
+  $("revResumen").textContent = n + z === 0 ? t("resumenNada") : partes.join(" · ");
+  const quedan = pendientesDeRevision().length;
+  $("revGuardar").textContent = quedan ? t("guardarSeguir", { n: quedan }) : t("guardar");
+}
+
+function pintarRevisionCompleta() {
+  marcarRadio($("revEfecto"), rev.efecto);
+  pintarVista();
+  pintarCaras();
+  pintarZonas();
+  pintarCapa();
+  pintarResumenRevision();
+}
+
+function prepararRevision() {
+  grupoRadio($("revVer"), (b) => {
+    rev.ver = b.dataset.valor;
+    pintarVista();
+    b.focus();
+  });
+  grupoRadio($("revEfecto"), (b) => {
+    rev.efecto = b.dataset.valor;
+    marcarRadio($("revEfecto"), rev.efecto);
+    pedirFotograma(true);
+    b.focus();
+  });
+  $("revComparar").addEventListener("input", pintarVista);
+  $("revFotograma").addEventListener("input", (e) => irA(Number(e.target.value)));
+  $("revAtras").addEventListener("click", () => irA(rev.f - 1));
+  $("revAdelante").addEventListener("click", () => irA(rev.f + 1));
+  $("revCerrar").addEventListener("click", () => {
+    rev.autoAbrir = false;
+    cerrarRevision();
+  });
+  $("revDescartar").addEventListener("click", () => {
+    const id = rev.id;
+    seguirOCerrar();
+    api.cancelar(id);
+  });
+  $("revGuardar").addEventListener("click", guardarRevisionActual);
+  $("revTodas").addEventListener("click", () => {
+    if (rev.visibles.size === 0) rev.datos.caras.forEach((c) => rev.visibles.add(c.id));
+    else rev.visibles.clear();
+    pintarCaras();
+    pintarResumenRevision();
+    pedirFotograma(true);
+  });
+  // en las líneas de tiempo de cada cara, pulsar lleva a ese momento
+  $("revListaCaras").addEventListener("click", (e) => {
+    const linea = e.target.closest(".rev-pista-cara");
+    if (!linea) return;
+    const r = linea.getBoundingClientRect();
+    irA(((e.clientX - r.left) / r.width) * ultimo());
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!rev.id) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      rev.autoAbrir = false;
+      cerrarRevision();
+      return;
+    }
+    const enCampo = e.target.matches("input, select, textarea, [role=radio]");
+    if (esVideo() && !enCampo && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const paso = e.shiftKey ? Math.max(1, Math.round(rev.datos.fps)) : 1;
+      irA(rev.f + (e.key === "ArrowRight" ? paso : -paso));
+    }
+    // el foco no sale de la ventana de revisión
+    if (e.key === "Tab") {
+      const enfocables = [...$("revision").querySelectorAll("button, input, [tabindex='0']")].filter(
+        (el) => !el.hidden && el.offsetParent !== null && el.tabIndex >= 0,
+      );
+      const [primero, final] = [enfocables[0], enfocables[enfocables.length - 1]];
+      if (e.shiftKey && document.activeElement === primero) {
+        e.preventDefault();
+        final.focus();
+      } else if (!e.shiftKey && document.activeElement === final) {
+        e.preventDefault();
+        primero.focus();
+      }
+    }
+  });
+  new ResizeObserver(encajar).observe($("revEscenario"));
+  prepararDibujo();
 }
 
 // ------------------------------------------------------------------ inicio
@@ -268,6 +813,10 @@ async function iniciar() {
     pintarAjustes();
   });
   $("btnCancelarTodo").addEventListener("click", () => api.cancelar());
+  $("btnGuardarTodo").addEventListener("click", () => {
+    for (const e of items.values()) if (e.fase === "revision") guardarSinCambios(e);
+  });
+  prepararRevision();
   $("btnLimpiar").addEventListener("click", () => {
     for (const [id, e] of items)
       if (TERMINADO.includes(e.fase)) {
@@ -287,7 +836,10 @@ async function iniciar() {
     }
   });
 
-  await api.alAnadir((lista) => lista.forEach(crearItem));
+  await api.alAnadir((lista) => {
+    lista.forEach(crearItem);
+    if (lista.length) rev.autoAbrir = true;
+  });
   await api.alProgreso((p) => {
     const e = items.get(p.id);
     if (!e) return;
@@ -297,6 +849,9 @@ async function iniciar() {
     if (p.salida) e.salida = p.salida;
     if (p.mensaje) e.mensaje = p.mensaje;
     pintarItem(e);
+    if (p.fase === "revision" && rev.autoAbrir && !rev.id) abrirRevision(p.id);
+    if (rev.datos) pintarResumenRevision();
+    if (p.fase === "cancelado" && rev.id === p.id) cerrarRevision();
   });
   pintarResumen();
   // archivos con los que se abrió el programa ("Abrir con…")

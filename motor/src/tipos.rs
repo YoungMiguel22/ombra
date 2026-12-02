@@ -104,6 +104,8 @@ impl Default for Opciones {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fase {
     Analizando,
+    /// analizado: esperando a que alguien revise qué se tapa
+    Revision,
     Voz,
     Guardando,
     Listo,
@@ -115,6 +117,7 @@ impl Fase {
     pub fn como_texto(self) -> &'static str {
         match self {
             Fase::Analizando => "analizando",
+            Fase::Revision => "revision",
             Fase::Voz => "voz",
             Fase::Guardando => "guardando",
             Fase::Listo => "listo",

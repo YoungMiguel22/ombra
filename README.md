@@ -11,8 +11,9 @@
 </div>
 
 <p align="center">
-  <b>Ombra</b> anonymizes photos, videos and audio <b>automatically</b>: it pixelates faces (tracking them
-  in videos) and changes voices so that nobody can be recognized.<br>
+  <b>Ombra</b> anonymizes photos, videos and audio: it finds and covers faces (tracking them in
+  videos), changes voices so nobody can be recognized and removes hidden data. Before saving,
+  you see exactly what will be covered and decide.<br>
   <b>Everything is processed on your computer</b>: nothing is uploaded to the internet.
 </p>
 
@@ -25,21 +26,41 @@
 
 ## What it does
 
-- **Photos** → finds every face (small or distant ones too) and pixelates it.
+- **Photos** → finds every face (small or distant ones too) and covers it.
 - **Videos** → finds faces in every frame **using all CPU cores**, **tracks** them as they move
   and fills in the moments when the detector loses them (profile, briefly covered, motion blur).
   It also **changes the voice**.
 - **Audio** (voice notes, interviews…) → changes the voice.
 - **Removes hidden data**: GPS location, phone model, date, author…
-- Drop files or whole folders and they are processed automatically, in a queue. The original is
-  never touched: the result is saved as `name_anonimo.ext`.
+- Drop files or whole folders and they are analysed one after another, in a queue. The original
+  is never touched: the result is saved as `name_anonimo.ext`.
 
 | Setting | Options |
 |---|---|
 | Faces | Pixelate · Blur · Cover (black oval) |
 | Voice | Another person · Deep · High · Robot · Unchanged |
 | Face search | Fast · Thorough (small faces in large videos, slower) |
+| Before saving | Review · Save directly |
 | Save to | Next to the original · another folder |
+
+## Review before saving
+
+When a photo or video has been analysed, the review screen opens with everything Ombra found:
+
+- **Before and after side by side**: drag the line to compare the original with the result, or
+  switch to *Original* or *Result* only.
+- **Every face, with its thumbnail.** Choose which ones are covered and which stay visible (the
+  interviewer, the person who agreed to appear…) with one click on the list or on the image.
+- **Cover anything else** by dragging over the image: a licence plate, a name tag, a screen, a
+  house number… In videos, each added area can cover the whole clip or only a stretch of it
+  (*Starts here* / *Ends here*).
+- **Timeline** (videos): it shows when each face appears and what will be covered at each moment.
+  Click a face to jump to it; step frame by frame with ← → (Shift + arrow = one second).
+- **How it is covered** can be changed for each file without touching the general settings.
+
+*Save* applies what you decided; if more files are waiting, the next one opens. When you choose
+**Save directly** in the settings, everything found is covered without asking: handy for large
+batches. With many files waiting, *Save all* in the list saves them all at once.
 
 ## Languages
 
@@ -89,8 +110,8 @@ of the download).
    tracked from frame to frame. Gaps of up to ~1.5 s where it is not detected are filled by
    interpolation, and a few extra frames are covered at the start and end. *Better to cover too
    much than too little.*
-2. The video is read again at full resolution, faces are covered and it is saved as MP4
-   (H.264 + AAC).
+2. The video is read again at full resolution, whatever was decided in the review is covered and
+   it is saved as MP4 (H.264 + AAC).
 
 Pixelation uses only a few blocks per face, so it cannot be reconstructed; blurring also starts
 from a pixelation for the same reason.
@@ -101,10 +122,6 @@ formants, which depend on the shape of the throat and mouth). Ombra changes both
 warping the spectral envelope (cepstrum) with a factor that also drifts slowly over time. So simply
 "undoing" a pitch shift is not enough to recover the voice. The duration does not change: the audio
 stays in sync with the video.
-
-> ⚠️ **Limits.** No detector finds 100 % of faces in every condition: check the result before
-> publishing it. The voice change alters *how it sounds*, not *what is said*: names or addresses
-> spoken aloud are still there.
 
 ## Development
 
@@ -138,6 +155,7 @@ motor/                   Rust library with all the processing (no UI)
   src/detector.rs        YuNet: 640x640 letterbox, tiles and decoding
   src/modelo.rs          model loading with tract (embedded in the executable)
   src/seguimiento.rs     face tracking and gap filling
+  src/revision.rs        review: analysis result and plan (what is covered and what is not)
   src/imagen.rs          pixelate / blur / cover
   src/voz.rs             voice anonymization (WSOLA, resampling, formants, FFT)
   src/ffmpeg.rs          reading and writing video and audio with ffmpeg

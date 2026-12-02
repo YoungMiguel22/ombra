@@ -2,6 +2,10 @@
 //!
 //! La interfaz (carpeta `ui/`) solo muestra y pide cosas; todo el trabajo lo
 //! hace el motor en Rust, en un hilo aparte que procesa la cola de archivos.
+//!
+//! Cada archivo pasa por dos tareas: analizar (buscar las caras) y guardar.
+//! Con la revisión activada, entre una y otra el archivo espera a que la
+//! persona decida en la pantalla de revisión qué se tapa.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -9,9 +13,10 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
+use ombra_motor::imagen::{a_jpeg, bloques_para, encoger, escalar, tapar};
 use ombra_motor::{
-    es_resultado, idioma_valido, modelo, procesar_archivo, tipo_de, tr, Control, Detector, Efecto, Error, Fase,
-    Opciones, Precision, PresetVoz, Progreso, Tipo,
+    analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Control, Detector,
+    Efecto, Error, Fase, Imagen, Opciones, Plan, Precision, PresetVoz, Progreso, Tipo, ZonaManual,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -31,6 +36,8 @@ struct Ajustes {
     confianza: f32,
     /// "ca", "es" o "en". `None` = aún no elegido: la interfaz lo pregunta al abrir.
     idioma: Option<String>,
+    /// revisar qué se tapa antes de guardar cada foto o vídeo
+    revisar: bool,
 }
 
 impl Default for Ajustes {
@@ -42,6 +49,7 @@ impl Default for Ajustes {
             carpeta_salida: None,
             confianza: 0.45,
             idioma: None,
+            revisar: true,
         }
     }
 }
@@ -120,11 +128,34 @@ fn guardar_ajustes_disco(app: &AppHandle, a: &Ajustes) {
 // ---------------------------------------------------------------------------
 // Cola de trabajos
 // ---------------------------------------------------------------------------
+enum Tarea {
+    /// buscar las caras; después, guardar o esperar a la revisión
+    Analizar { revisar: bool },
+    /// guardar con lo decidido al revisar
+    Guardar { analisis: Arc<Analisis>, plan: Plan },
+}
+
 struct Trabajo {
     id: String,
     ruta: PathBuf,
     opciones: Opciones,
     control: Control,
+    tarea: Tarea,
+}
+
+/// Archivo ya analizado que espera a que alguien lo revise.
+struct EnRevision {
+    ruta: PathBuf,
+    opciones: Opciones,
+    analisis: Arc<Analisis>,
+}
+
+/// Último fotograma enseñado en la revisión (para no volver a leerlo al
+/// cambiar qué se tapa).
+struct VistaGuardada {
+    id: String,
+    fotograma: usize,
+    img: Imagen,
 }
 
 #[derive(Default)]
@@ -139,6 +170,8 @@ struct Cola {
 struct Estado {
     ajustes: Mutex<Ajustes>,
     cola: Arc<Cola>,
+    revisiones: Mutex<HashMap<String, EnRevision>>,
+    vista: Mutex<Option<VistaGuardada>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -188,19 +221,47 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                 p = cola.hay_trabajo.wait(p).unwrap();
             }
         };
-        let id = trabajo.id.clone();
-        let resultado = (|| -> Result<PathBuf, Error> {
-            trabajo.control.comprobar()?;
-            let necesita_caras = tipo_de(&trabajo.ruta) != Some(Tipo::Audio);
-            if necesita_caras && detector.as_ref().is_none_or(|(u, _)| *u != trabajo.opciones.confianza) {
-                let nuevo: Box<dyn Detector> = Box::new(modelo::crear_yunet(trabajo.opciones.confianza)?);
-                detector = Some((trabajo.opciones.confianza, nuevo));
+        let Trabajo { id, ruta, opciones, control, tarea } = trabajo;
+        let mut emitir_aqui = |p: Progreso| emitir(&app, &id, &p);
+        // Ok(true) = queda esperando a la revisión
+        let resultado = (|| -> Result<bool, Error> {
+            control.comprobar()?;
+            match tarea {
+                Tarea::Analizar { revisar } => {
+                    let necesita_caras = tipo_de(&ruta) != Some(Tipo::Audio);
+                    if necesita_caras && detector.as_ref().is_none_or(|(u, _)| *u != opciones.confianza) {
+                        let nuevo: Box<dyn Detector> = Box::new(modelo::crear_yunet(opciones.confianza)?);
+                        detector = Some((opciones.confianza, nuevo));
+                    }
+                    let det: Option<&dyn Detector> =
+                        if necesita_caras { detector.as_ref().map(|(_, d)| &**d) } else { None };
+                    let mut a = analizar(&ruta, &opciones, det, &mut emitir_aqui, &control)?;
+                    control.comprobar()?;
+                    if revisar && a.tipo != Tipo::Audio {
+                        a.aligerar();
+                        let caras = a.caras.len();
+                        let estado = app.state::<Estado>();
+                        // el control se quita antes: al guardar la revisión se crea otro
+                        cola.controles.lock().unwrap().remove(&id);
+                        estado
+                            .revisiones
+                            .lock()
+                            .unwrap()
+                            .insert(id.clone(), EnRevision { ruta, opciones, analisis: Arc::new(a) });
+                        emitir_aqui(Progreso::nuevo(Fase::Revision, 1.0).con_caras(caras));
+                        return Ok(true);
+                    }
+                    guardar(&ruta, &a, &Plan::default(), &opciones, &mut emitir_aqui, &control)?;
+                }
+                Tarea::Guardar { analisis, plan } => {
+                    guardar(&ruta, &analisis, &plan, &opciones, &mut emitir_aqui, &control)?;
+                }
             }
-            let det: Option<&dyn Detector> = if necesita_caras { detector.as_ref().map(|(_, d)| &**d) } else { None };
-            procesar_archivo(&trabajo.ruta, &trabajo.opciones, det, &mut |p| emitir(&app, &id, &p), &trabajo.control)
+            Ok(false)
         })();
+        let en_revision = matches!(resultado, Ok(true));
         match resultado {
-            Ok(_) => {} // el motor ya avisó con la fase "listo"
+            Ok(_) => {} // el motor ya avisó con la fase "listo" (o se espera a la revisión)
             Err(Error::Cancelado) => emitir(&app, &id, &Progreso::nuevo(Fase::Cancelado, 0.0)),
             Err(e) => {
                 let idioma = app.state::<Estado>().ajustes.lock().unwrap().idioma.clone().unwrap_or_default();
@@ -209,7 +270,9 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                 emitir(&app, &id, &p);
             }
         }
-        cola.controles.lock().unwrap().remove(&id);
+        if !en_revision {
+            cola.controles.lock().unwrap().remove(&id);
+        }
     }
 }
 
@@ -234,7 +297,10 @@ fn expandir(rutas: &[PathBuf], nivel: usize, out: &mut Vec<PathBuf>) {
 fn anadir_rutas(app: &AppHandle, estado: &Estado, rutas: Vec<PathBuf>) -> usize {
     let mut archivos = Vec::new();
     expandir(&rutas, 0, &mut archivos);
-    let opciones = estado.ajustes.lock().unwrap().opciones();
+    let (opciones, revisar) = {
+        let a = estado.ajustes.lock().unwrap();
+        (a.opciones(), a.revisar)
+    };
     let mut nuevos = Vec::new();
     {
         let mut pendientes = estado.cola.pendientes.lock().unwrap();
@@ -255,7 +321,13 @@ fn anadir_rutas(app: &AppHandle, estado: &Estado, rutas: Vec<PathBuf>) -> usize 
                     _ => "audio",
                 },
             });
-            pendientes.push_back(Trabajo { id, ruta, opciones: opciones.clone(), control });
+            pendientes.push_back(Trabajo {
+                id,
+                ruta,
+                opciones: opciones.clone(),
+                control,
+                tarea: Tarea::Analizar { revisar },
+            });
         }
     }
     let n = nuevos.len();
@@ -355,17 +427,246 @@ fn archivos_iniciales(app: AppHandle, estado: State<Estado>) -> usize {
     anadir_rutas(&app, &estado, rutas)
 }
 
+/// Cancela un archivo (o todos): en la cola, en marcha o esperando a la revisión.
 #[tauri::command]
-fn cancelar(estado: State<Estado>, id: Option<String>) {
-    let controles = estado.cola.controles.lock().unwrap();
-    match id {
-        Some(id) => {
-            if let Some(c) = controles.get(&id) {
-                c.cancelar();
+fn cancelar(app: AppHandle, estado: State<Estado>, id: Option<String>) {
+    {
+        let controles = estado.cola.controles.lock().unwrap();
+        match &id {
+            Some(id) => {
+                if let Some(c) = controles.get(id) {
+                    c.cancelar();
+                }
+            }
+            None => controles.values().for_each(Control::cancelar),
+        }
+    }
+    let descartadas: Vec<String> = {
+        let mut r = estado.revisiones.lock().unwrap();
+        match &id {
+            Some(id) => r.remove(id).map(|_| id.clone()).into_iter().collect(),
+            None => r.drain().map(|(k, _)| k).collect(),
+        }
+    };
+    if !descartadas.is_empty() {
+        *estado.vista.lock().unwrap() = None;
+    }
+    for d in descartadas {
+        emitir(&app, &d, &Progreso::nuevo(Fase::Cancelado, 0.0));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Revisión
+// ---------------------------------------------------------------------------
+/// Lado mayor de las imágenes que se enseñan al revisar.
+const LADO_VISTA: usize = 1280;
+
+fn efecto_texto(e: Efecto) -> &'static str {
+    match e {
+        Efecto::Pixelar => "pixelar",
+        Efecto::Desenfocar => "desenfocar",
+        Efecto::Negro => "negro",
+    }
+}
+
+fn base64(datos: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(datos.len().div_ceil(3) * 4);
+    for trozo in datos.chunks(3) {
+        let b = [trozo[0], *trozo.get(1).unwrap_or(&0), *trozo.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for k in 0..4 {
+            if k <= trozo.len() {
+                out.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
             }
         }
-        None => controles.values().for_each(Control::cancelar),
     }
+    out
+}
+
+fn jpeg_url(img: &Imagen) -> String {
+    format!("data:image/jpeg;base64,{}", base64(&a_jpeg(img, 85)))
+}
+
+/// Datos de un archivo en revisión: (ruta, opciones, análisis).
+fn en_revision(app: &AppHandle, id: &str) -> Result<(PathBuf, Opciones, Arc<Analisis>), String> {
+    let estado = app.state::<Estado>();
+    let r = estado.revisiones.lock().unwrap();
+    let e = r.get(id).ok_or("ya no está en revisión")?;
+    Ok((e.ruta.clone(), e.opciones.clone(), e.analisis.clone()))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CaraUi {
+    id: u32,
+    miniatura: Option<String>,
+    tramos: Vec<(usize, usize)>,
+    primera: usize,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DatosRevision {
+    id: String,
+    tipo: &'static str,
+    nombre: String,
+    ancho: usize,
+    alto: usize,
+    fotogramas: usize,
+    fps: f64,
+    efecto: &'static str,
+    caras: Vec<CaraUi>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PlanUi {
+    visibles: Vec<u32>,
+    manuales: Vec<ZonaUi>,
+    efecto: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZonaUi {
+    caja: [f32; 4],
+    desde: usize,
+    hasta: usize,
+}
+
+impl PlanUi {
+    fn plan(&self) -> Plan {
+        Plan {
+            visibles: self.visibles.clone(),
+            manuales: self
+                .manuales
+                .iter()
+                .map(|z| {
+                    let [a, b, c, d] = z.caja;
+                    ZonaManual {
+                        caja: [a.min(c), b.min(d), a.max(c), b.max(d)],
+                        desde: z.desde.min(z.hasta),
+                        hasta: z.desde.max(z.hasta),
+                    }
+                })
+                .collect(),
+            efecto: self.efecto.as_deref().and_then(Efecto::desde),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CajaUi {
+    cara: u32,
+    caja: [f32; 4],
+    tapada: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VistaUi {
+    fotograma: usize,
+    original: String,
+    tapada: String,
+    cajas: Vec<CajaUi>,
+}
+
+#[tauri::command]
+async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, String> {
+    let (ruta, opciones, a) = en_revision(&app, &id)?;
+    tauri::async_runtime::spawn_blocking(move || DatosRevision {
+        id,
+        tipo: if a.tipo == Tipo::Video { "video" } else { "imagen" },
+        nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        ancho: a.w,
+        alto: a.h,
+        fotogramas: a.fotogramas,
+        fps: a.fps,
+        efecto: efecto_texto(opciones.efecto),
+        caras: a
+            .caras
+            .iter()
+            .map(|c| CaraUi {
+                id: c.id,
+                miniatura: c.miniatura.as_ref().map(jpeg_url),
+                tramos: c.tramos(),
+                primera: c.primera(),
+            })
+            .collect(),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Un fotograma (o la foto) tal cual y con lo que se tapa según el plan.
+#[tauri::command]
+async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanUi) -> Result<VistaUi, String> {
+    let (ruta, opciones, a) = en_revision(&app, &id)?;
+    let idioma = idioma_actual(&app.state::<Estado>());
+    tauri::async_runtime::spawn_blocking(move || {
+        let f = fotograma.min(a.fotogramas.saturating_sub(1));
+        let estado = app.state::<Estado>();
+        let guardada =
+            estado.vista.lock().unwrap().as_ref().filter(|v| v.id == id && v.fotograma == f).map(|v| v.img.clone());
+        let img = match guardada {
+            Some(i) => i,
+            None => {
+                let img = if a.tipo == Tipo::Video {
+                    let k = (LADO_VISTA as f32 / a.w.max(a.h) as f32).min(1.0);
+                    let (w, h) =
+                        (((a.w as f32 * k).round() as usize).max(2), ((a.h as f32 * k).round() as usize).max(2));
+                    Imagen { data: ffmpeg::fotograma(&ruta, a.segundo(f), w, h)?, w, h }
+                } else {
+                    encoger(&foto::abrir(&ruta)?, LADO_VISTA)
+                };
+                *estado.vista.lock().unwrap() = Some(VistaGuardada { id: id.clone(), fotograma: f, img: img.clone() });
+                img
+            }
+        };
+        let plan = plan.plan();
+        let efecto = plan.efecto.unwrap_or(opciones.efecto);
+        let k = img.w as f32 / a.w.max(1) as f32;
+        let mut tapada = img.clone();
+        for c in a.cajas_en(f, &plan) {
+            tapar(&mut tapada, escalar(c, k), efecto, bloques_para(c));
+        }
+        let cajas = a
+            .caras_en(f)
+            .into_iter()
+            .map(|(cara, caja)| CajaUi { cara, caja, tapada: !plan.visibles.contains(&cara) })
+            .collect();
+        Ok::<_, Error>(VistaUi { fotograma: f, original: jpeg_url(&img), tapada: jpeg_url(&tapada), cajas })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.mensaje(&idioma))
+}
+
+/// Guarda un archivo revisado: pasa a la cola, delante de los que aún se analizan.
+#[tauri::command]
+fn guardar_revision(estado: State<Estado>, id: String, plan: PlanUi) -> Result<(), String> {
+    let e = estado.revisiones.lock().unwrap().remove(&id).ok_or("ya no está en revisión")?;
+    {
+        let mut v = estado.vista.lock().unwrap();
+        if v.as_ref().is_some_and(|v| v.id == id) {
+            *v = None;
+        }
+    }
+    let control = Control::new();
+    estado.cola.controles.lock().unwrap().insert(id.clone(), control.clone());
+    estado.cola.pendientes.lock().unwrap().push_front(Trabajo {
+        id,
+        ruta: e.ruta,
+        opciones: e.opciones,
+        control,
+        tarea: Tarea::Guardar { analisis: e.analisis, plan: plan.plan() },
+    });
+    estado.cola.hay_trabajo.notify_all();
+    Ok(())
 }
 
 #[tauri::command]
@@ -390,7 +691,12 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             let cola = Arc::new(Cola::default());
-            app.manage(Estado { ajustes: Mutex::new(leer_ajustes_disco(&handle)), cola: cola.clone() });
+            app.manage(Estado {
+                ajustes: Mutex::new(leer_ajustes_disco(&handle)),
+                cola: cola.clone(),
+                revisiones: Mutex::new(HashMap::new()),
+                vista: Mutex::new(None),
+            });
             std::thread::Builder::new().name("ombra-trabajo".into()).spawn(move || hilo_trabajo(handle, cola))?;
             Ok(())
         })
@@ -403,10 +709,42 @@ fn main() {
             anadir,
             archivos_iniciales,
             cancelar,
+            datos_revision,
+            ver_fotograma,
+            guardar_revision,
             mostrar,
             abrir,
             version
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Ombra");
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn base64_como_el_estandar() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn el_plan_de_la_interfaz_se_ordena() {
+        let ui: PlanUi = serde_json::from_str(
+            r#"{"visibles":[3],"manuales":[{"caja":[50,60,10,20],"desde":9,"hasta":2}],"efecto":"negro"}"#,
+        )
+        .unwrap();
+        let p = ui.plan();
+        assert_eq!(p.visibles, vec![3]);
+        assert_eq!(p.manuales[0], ZonaManual { caja: [10.0, 20.0, 50.0, 60.0], desde: 2, hasta: 9 });
+        assert_eq!(p.efecto, Some(Efecto::Negro));
+        // sin nada: se tapa todo con el efecto de los ajustes
+        let p: PlanUi = serde_json::from_str("{}").unwrap();
+        assert!(p.plan().visibles.is_empty() && p.plan().efecto.is_none());
+    }
 }

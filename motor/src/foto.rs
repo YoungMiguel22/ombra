@@ -1,7 +1,8 @@
-//! Fotos: se abren aplicando la orientación EXIF del móvil, se tapan las
-//! caras y se guardan de nuevo. Al recodificar no se copia ningún metadato
-//! (EXIF, GPS, modelo del móvil...).
+//! Fotos: se abren aplicando la orientación EXIF del móvil, se buscan las
+//! caras, se tapan (las que diga el plan) y se guardan de nuevo. Al
+//! recodificar no se copia ningún metadato (EXIF, GPS, modelo del móvil...).
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -10,11 +11,13 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage};
 
 use crate::ffmpeg;
-use crate::imagen::{bloques_para, tapar};
-use crate::procesar::{ruta_salida, Avisador};
+use crate::imagen::{bloques_para, miniatura, tapar};
+use crate::procesar::{ruta_salida, Avisador, Tipo, LADO_MINIATURA};
+use crate::revision::{Analisis, CaraHallada, Plan};
 use crate::tipos::{Control, Detector, Error, Fase, Imagen, Opciones, Progreso, Resultado};
 
-fn abrir(ruta: &Path) -> Resultado<Imagen> {
+/// Abre la foto ya girada según la orientación EXIF del móvil.
+pub fn abrir(ruta: &Path) -> Resultado<Imagen> {
     let intento = (|| -> Result<RgbImage, image::ImageError> {
         let mut dec = ImageReader::open(ruta)?.with_guessed_format()?.into_decoder()?;
         let orientacion = dec.orientation()?;
@@ -44,21 +47,56 @@ fn abrir(ruta: &Path) -> Resultado<Imagen> {
     }
 }
 
-pub fn procesar_foto(
+/// Busca las caras de la foto (siempre a fondo: una foto se analiza una sola vez).
+pub fn analizar_foto(ruta: &Path, det: &dyn Detector, av: &mut Avisador, control: &Control) -> Resultado<Analisis> {
+    av.avisar(Progreso::nuevo(Fase::Analizando, 0.0));
+    let img = abrir(ruta)?;
+    control.comprobar()?;
+    let mut caras = det.detectar(&img, true)?;
+    control.comprobar()?;
+    // de izquierda a derecha, como se leen
+    caras.sort_by(|a, b| a.caja[0].total_cmp(&b.caja[0]));
+    let caras = caras
+        .iter()
+        .enumerate()
+        .map(|(i, c)| CaraHallada {
+            id: i as u32 + 1,
+            cajas: BTreeMap::from([(0, c.caja)]),
+            miniatura: miniatura(&img, c.caja, LADO_MINIATURA),
+        })
+        .collect::<Vec<_>>();
+    av.avisar(Progreso::nuevo(Fase::Analizando, 0.99).con_caras(caras.len()));
+    Ok(Analisis {
+        tipo: Tipo::Imagen,
+        w: img.w,
+        h: img.h,
+        fotogramas: 1,
+        fps: 0.0,
+        caras,
+        fps_texto: String::new(),
+        audio: false,
+        imagen: Some(img),
+    })
+}
+
+/// Tapa lo que diga el plan y guarda la foto sin metadatos.
+pub fn guardar_foto(
     ruta: &Path,
+    a: &Analisis,
+    plan: &Plan,
     op: &Opciones,
-    det: &dyn Detector,
     av: &mut Avisador,
     control: &Control,
 ) -> Resultado<PathBuf> {
-    av.avisar(Progreso::nuevo(Fase::Analizando, 0.0));
-    let mut img = abrir(ruta)?;
+    let tapadas = a.tapadas(plan);
+    av.avisar(Progreso::nuevo(Fase::Guardando, 0.5).con_caras(tapadas));
+    let mut img = match &a.imagen {
+        Some(i) => i.clone(),
+        None => abrir(ruta)?,
+    };
     control.comprobar()?;
-    let caras = det.detectar(&img, true)?; // en fotos, siempre a fondo
-    control.comprobar()?;
-    av.avisar(Progreso::nuevo(Fase::Guardando, 0.5).con_caras(caras.len()));
-    for c in &caras {
-        tapar(&mut img, c.caja, op.efecto, bloques_para(c.caja));
+    for c in a.cajas_en(0, plan) {
+        tapar(&mut img, c, op.efecto, bloques_para(c));
     }
 
     let ext = ruta.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
@@ -83,7 +121,7 @@ pub fn procesar_foto(
         let _ = std::fs::remove_file(&destino);
         return Err(Error::Guardar(e.to_string()));
     }
-    let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_caras(caras.len());
+    let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_caras(tapadas);
     fin.salida = Some(destino.clone());
     av.avisar(fin);
     Ok(destino)

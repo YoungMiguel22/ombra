@@ -3,8 +3,11 @@
 
 use std::path::PathBuf;
 
+use std::collections::BTreeMap;
+
 use ombra_motor::{
-    ffmpeg, modelo, procesar_archivo, voz, Cara, Control, Detector, Efecto, Imagen, Opciones, PresetVoz, Resultado,
+    analizar, ffmpeg, guardar, modelo, procesar_archivo, voz, Cara, CaraHallada, Control, Detector, Efecto, Imagen,
+    Opciones, Plan, PresetVoz, Resultado, ZonaManual,
 };
 
 /// Detector simulado: una "cara" fija en el centro.
@@ -210,4 +213,96 @@ fn detector_real_carga_y_no_ve_caras_en_gris() {
     let gris = Imagen { data: vec![128; 800 * 600 * 3], w: 800, h: 600 };
     let caras = det.detectar(&gris, true).expect("el modelo falla al ejecutarse");
     assert!(caras.is_empty(), "ve caras donde no hay: {caras:?}");
+}
+
+/// Foto con colores distintos en cada píxel (para notar si se ha tapado algo).
+fn foto_de_colores(ruta: &std::path::Path, w: u32, h: u32) -> image::RgbImage {
+    let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 200]));
+    img.save(ruta).unwrap();
+    img
+}
+
+#[test]
+fn revision_deja_caras_a_la_vista_y_tapa_zonas_a_mano() {
+    let d = carpeta("revision-foto");
+    let entrada = d.join("grupo.png");
+    let original = foto_de_colores(&entrada, 300, 200);
+    let op = Opciones { efecto: Efecto::Negro, ..opciones() };
+
+    let a = analizar(&entrada, &op, Some(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert_eq!((a.w, a.h, a.caras.len()), (300, 200, 1));
+    assert!(a.caras[0].miniatura.is_some(), "falta la miniatura de la cara");
+
+    // la cara encontrada se deja a la vista y se tapa una esquina a mano
+    let plan = Plan {
+        visibles: vec![a.caras[0].id],
+        manuales: vec![ZonaManual { caja: [10.0, 10.0, 60.0, 60.0], desde: 0, hasta: 0 }],
+        efecto: None,
+    };
+    assert_eq!(a.tapadas(&plan), 1);
+    let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
+    let res = image::open(&salida).unwrap().to_rgb8();
+    assert_eq!(res.get_pixel(150, 100), original.get_pixel(150, 100), "se tapó una cara que debía quedar a la vista");
+    assert_eq!(res.get_pixel(35, 35).0, [0, 0, 0], "no se tapó la zona añadida a mano");
+
+    // sin revisar (plan por defecto) se tapa la cara
+    let salida = guardar(&entrada, &a, &Plan::default(), &op, &mut |_| {}, &Control::new()).unwrap();
+    let res = image::open(&salida).unwrap().to_rgb8();
+    assert_eq!(res.get_pixel(150, 100).0, [0, 0, 0], "no se tapó la cara");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
+    let d = carpeta("revision-video");
+    let entrada = d.join("clip.mp4");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x240:rate=25:duration=2",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        entrada.to_str().unwrap(),
+    ]);
+    let op = Opciones { efecto: Efecto::Negro, voz: PresetVoz::Ninguna, ..opciones() };
+    let a = analizar(&entrada, &op, Some(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert!((48..=52).contains(&a.fotogramas), "fotogramas: {}", a.fotogramas);
+    assert_eq!(a.caras.len(), 1, "la misma cara en todos los fotogramas es una sola");
+    assert_eq!(a.caras[0].tramos(), vec![(0, a.fotogramas - 1)]);
+    assert!((a.segundo(25) - 1.0).abs() < 1e-6);
+
+    // un fotograma suelto para la vista previa
+    let f = ffmpeg::fotograma(&entrada, a.segundo(10), 160, 120).unwrap();
+    assert_eq!(f.len(), 160 * 120 * 3);
+
+    // la cara se deja a la vista; se tapa una esquina solo en el primer segundo
+    let plan = Plan {
+        visibles: vec![a.caras[0].id],
+        manuales: vec![ZonaManual { caja: [0.0, 0.0, 120.0, 120.0], desde: 0, hasta: 24 }],
+        efecto: None,
+    };
+    let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
+    let brillo = |t: f64, x: usize, y: usize| {
+        let f = ffmpeg::fotograma(&salida, t, 320, 240).unwrap();
+        let i = (y * 320 + x) * 3;
+        f[i..i + 3].iter().map(|v| *v as u32).sum::<u32>()
+    };
+    assert!(brillo(0.4, 50, 50) < 40, "la zona añadida no se tapó");
+    assert!(brillo(1.6, 50, 50) > 40, "la zona se tapó fuera de su tramo");
+    assert!(brillo(1.0, 160, 120) > 40, "se tapó la cara que debía quedar a la vista");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn tramos_de_una_cara() {
+    let cajas: BTreeMap<usize, [f32; 4]> = [0, 1, 2, 7, 8, 20].into_iter().map(|f| (f, [0.0; 4])).collect();
+    let c = CaraHallada { id: 1, cajas, miniatura: None };
+    assert_eq!(c.tramos(), vec![(0, 2), (7, 8), (20, 20)]);
+    assert_eq!(c.primera(), 0);
 }

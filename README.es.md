@@ -11,8 +11,9 @@
 </div>
 
 <p align="center">
-  <b>Ombra</b> anonimiza fotos, vídeos y audios <b>de forma automática</b>: pixela las caras (siguiéndolas
-  en los vídeos) y cambia la voz para que no se reconozca a nadie.<br>
+  <b>Ombra</b> anonimiza fotos, vídeos y audios: encuentra y tapa las caras (siguiéndolas en los
+  vídeos), cambia la voz para que no se reconozca a nadie y borra los datos ocultos. Antes de
+  guardar, ves exactamente qué se va a tapar y decides tú.<br>
   <b>Todo se procesa en tu ordenador</b>: nada se sube a internet.
 </p>
 
@@ -25,21 +26,43 @@
 
 ## Qué hace
 
-- **Fotos** → encuentra todas las caras (también pequeñas o lejanas) y las pixela.
+- **Fotos** → encuentra todas las caras (también pequeñas o lejanas) y las tapa.
 - **Vídeos** → busca las caras en cada fotograma **usando todos los núcleos de la CPU**, las
   **sigue** aunque se muevan y rellena los momentos en los que el detector las pierde (de perfil,
   tapadas un instante, movidas). Además **cambia la voz**.
 - **Audios** (notas de voz, entrevistas…) → cambia la voz.
 - **Borra los datos ocultos**: ubicación GPS, modelo del móvil, fecha, autor…
-- Arrastras archivos o carpetas enteras y se procesan solos, en cola. El original no se toca:
-  el resultado se guarda como `nombre_anonimo.ext`.
+- Arrastras archivos o carpetas enteras y se analizan uno tras otro, en cola. El original no se
+  toca: el resultado se guarda como `nombre_anonimo.ext`.
 
 | Ajuste | Opciones |
 |---|---|
 | Caras | Pixelar · Desenfocar · Tapar (óvalo negro) |
 | Voz | Otra persona · Grave · Aguda · Robot · Sin cambiar |
 | Búsqueda de caras | Rápida · A fondo (caras pequeñas en vídeos grandes, más lenta) |
+| Antes de guardar | Revisar · Guardar directamente |
 | Guardar en | Junto al original · otra carpeta |
+
+## Revisión antes de guardar
+
+Cuando una foto o un vídeo está analizado, se abre la pantalla de revisión con todo lo que Ombra
+ha encontrado:
+
+- **Antes y después a la vez**: arrastra la línea para comparar el original con el resultado, o
+  cambia a ver solo el *Original* o solo el *Resultado*.
+- **Cada cara, con su miniatura.** Elige cuáles se tapan y cuáles quedan a la vista (la
+  periodista, la persona que ha aceptado salir…) con un clic en la lista o en la propia imagen.
+- **Tapa cualquier otra cosa** arrastrando sobre la imagen: una matrícula, una acreditación, una
+  pantalla, el número de un portal… En los vídeos, cada zona añadida puede tapar todo el vídeo o
+  solo un tramo (*Empieza aquí* / *Termina aquí*).
+- **Línea de tiempo** (vídeos): muestra cuándo sale cada cara y qué se tapa en cada momento.
+  Pulsa una cara para ir a ella; avanza fotograma a fotograma con ← → (Mayús + flecha = un
+  segundo).
+- **Cómo se tapa** se puede cambiar en cada archivo sin tocar los ajustes generales.
+
+*Guardar* aplica lo que has decidido; si hay más archivos esperando, se abre el siguiente. Si en
+los ajustes eliges **Guardar directamente**, se tapa todo lo encontrado sin preguntar: útil para
+lotes grandes. Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
 
 ## Idiomas
 
@@ -89,8 +112,8 @@ que más ocupa de la descarga).
    cada cara de un fotograma a otro. Los huecos de hasta ~1,5 s en los que no se detecta se
    rellenan interpolando, y se tapa unos fotogramas de más al principio y al final. *Mejor tapar
    de más que de menos.*
-2. Se vuelve a leer el vídeo a resolución completa, se tapan las caras y se guarda en MP4
-   (H.264 + AAC).
+2. Se vuelve a leer el vídeo a resolución completa, se tapa lo decidido en la revisión y se guarda
+   en MP4 (H.264 + AAC).
 
 El pixelado usa pocos cuadrados por cara, así que no se puede reconstruir; el desenfoque parte
 también de un pixelado por el mismo motivo.
@@ -101,10 +124,6 @@ el tono, estirando el audio con WSOLA y remuestreándolo; el timbre, deformando 
 espectro (cepstro) con un factor que además varía lentamente en el tiempo. Así no basta con
 "deshacer" un cambio de tono para recuperar la voz. La duración no cambia: el audio sigue
 sincronizado con el vídeo.
-
-> ⚠️ **Límites.** Ningún detector encuentra el 100 % de las caras en todas las condiciones:
-> revisa el resultado antes de publicarlo. El cambio de voz cambia *cómo suena*, no *lo que se
-> dice*: nombres o direcciones dichos en voz alta siguen ahí.
 
 ## Desarrollo
 
@@ -136,6 +155,7 @@ motor/                   biblioteca en Rust con todo el procesado (sin interfaz)
   src/detector.rs        YuNet: encajado 640x640, mosaicos y decodificación
   src/modelo.rs          carga del modelo con tract (incrustado en el ejecutable)
   src/seguimiento.rs     seguimiento de caras y relleno de huecos
+  src/revision.rs        revisión: resultado del análisis y plan (qué se tapa y qué no)
   src/imagen.rs          pixelar / desenfocar / tapar
   src/voz.rs             anonimización de voz (WSOLA, remuestreo, formantes, FFT)
   src/ffmpeg.rs          lectura y escritura de vídeo y audio con ffmpeg

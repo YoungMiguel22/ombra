@@ -99,6 +99,13 @@
             <button type="button" role="radio" data-valor="alta" data-i18n="precAlta" data-i18n-title="precAltaT"></button>
           </div>
         </div>
+        <div class="ajuste">
+          <span class="ajuste-titulo" id="lblRevisar" data-i18n="antesDeGuardar"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblRevisar" data-clave="revisar">
+            <button type="button" role="radio" data-valor="true" data-i18n="optRevisar" data-i18n-title="optRevisarT"></button>
+            <button type="button" role="radio" data-valor="false" data-i18n="optDirecto" data-i18n-title="optDirectoT"></button>
+          </div>
+        </div>
         <div class="ajuste ajuste-salida">
           <span class="ajuste-titulo" data-i18n="guardarEn"></span>
           <div class="salida">
@@ -113,6 +120,7 @@
         <div class="lista-cabecera">
           <h2><span data-i18n="archivos"></span> <span id="contador" class="contador"></span></h2>
           <div class="lista-acciones">
+            <button id="btnGuardarTodo" class="btn pequeno fantasma" type="button" hidden></button>
             <button id="btnCancelarTodo" class="btn pequeno fantasma" type="button" data-i18n="cancelarTodo" hidden></button>
             <button id="btnLimpiar" class="btn pequeno fantasma" type="button" data-i18n="limpiar" hidden></button>
           </div>
@@ -121,6 +129,90 @@
         <p id="vacio" class="vacio" data-i18n-html="vacio"></p>
       </section>
     </main>
+
+    <!-- Revisión: qué se tapa antes de guardar -->
+    <div id="revision" class="pantalla-revision" role="dialog" aria-modal="true" aria-labelledby="revTitulo" hidden>
+      <header class="rev-cabecera">
+        <div class="rev-titulo">
+          <h2 id="revTitulo" data-i18n="revTitulo"></h2>
+          <span id="revNombre" class="rev-nombre"></span>
+        </div>
+        <div id="revVer" class="segmentos" role="radiogroup" data-i18n-aria="revVerAria">
+          <button type="button" role="radio" data-valor="original" data-i18n="verOriginal"></button>
+          <button type="button" role="radio" data-valor="comparar" data-i18n="verComparar"></button>
+          <button type="button" role="radio" data-valor="resultado" data-i18n="verResultado"></button>
+        </div>
+        <button id="revCerrar" class="btn pequeno fantasma rev-cerrar" type="button" data-i18n-aria="cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+
+      <div class="rev-cuerpo">
+        <div class="rev-principal">
+          <div id="revEscenario" class="rev-escenario">
+            <div id="revMarco" class="rev-marco">
+              <img id="revOriginal" alt="" draggable="false" />
+              <img id="revTapada" alt="" draggable="false" />
+              <div id="revDivisor" class="rev-divisor" aria-hidden="true"></div>
+              <span class="rev-etiqueta izq" data-i18n="verResultado" aria-hidden="true"></span>
+              <span class="rev-etiqueta der" data-i18n="verOriginal" aria-hidden="true"></span>
+              <div id="revCapa" class="rev-capa"></div>
+            </div>
+            <div id="revCargando" class="rev-cargando" hidden><span></span></div>
+            <p id="revError" class="rev-error" hidden></p>
+          </div>
+          <div id="revCompararFila" class="rev-comparar-fila">
+            <span data-i18n="verResultado"></span>
+            <input id="revComparar" class="rev-comparar" type="range" min="0" max="100" value="50" data-i18n-aria="revCompararAria" />
+            <span data-i18n="verOriginal"></span>
+          </div>
+          <p class="rev-pista" data-i18n="revPista"></p>
+          <div id="revTiempo" class="rev-tiempo" hidden>
+            <button id="revAtras" class="btn pequeno fantasma" type="button" data-i18n-aria="fotogramaAnt" data-i18n-title="fotogramaAnt">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+            </button>
+            <div class="rev-linea">
+              <div id="revMarcas" class="rev-marcas" aria-hidden="true"></div>
+              <input id="revFotograma" type="range" min="0" max="0" value="0" data-i18n-aria="posicion" />
+            </div>
+            <button id="revAdelante" class="btn pequeno fantasma" type="button" data-i18n-aria="fotogramaSig" data-i18n-title="fotogramaSig">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            </button>
+            <span id="revReloj" class="rev-reloj"></span>
+          </div>
+        </div>
+
+        <aside class="rev-lateral">
+          <section class="rev-bloque">
+            <div class="rev-bloque-cab">
+              <h3 data-i18n="revCaras"></h3>
+              <button id="revTodas" class="btn pequeno fantasma" type="button"></button>
+            </div>
+            <ul id="revListaCaras" class="rev-lista"></ul>
+            <p id="revSinCaras" class="rev-vacio" data-i18n="revSinCaras" hidden></p>
+          </section>
+          <section class="rev-bloque">
+            <div class="rev-bloque-cab"><h3 data-i18n="revZonas"></h3></div>
+            <ul id="revListaZonas" class="rev-lista"></ul>
+            <p id="revSinZonas" class="rev-vacio" data-i18n="revSinZonas"></p>
+          </section>
+          <section class="rev-bloque">
+            <div class="rev-bloque-cab"><h3 id="lblRevEfecto" data-i18n="revEfecto"></h3></div>
+            <div id="revEfecto" class="segmentos" role="radiogroup" aria-labelledby="lblRevEfecto">
+              <button type="button" role="radio" data-valor="pixelar" data-i18n="efPixelar"></button>
+              <button type="button" role="radio" data-valor="desenfocar" data-i18n="efDesenfocar"></button>
+              <button type="button" role="radio" data-valor="negro" data-i18n="efNegro"></button>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <footer class="rev-pie">
+        <span id="revResumen" class="rev-resumen" aria-live="polite"></span>
+        <button id="revDescartar" class="btn fantasma peligro" type="button" data-i18n="descartar"></button>
+        <button id="revGuardar" class="btn primario" type="button"></button>
+      </footer>
+    </div>
 
     <div id="soltar" class="soltar" aria-hidden="true"><p data-i18n="soltar"></p></div>
     <script src="i18n.js"></script>

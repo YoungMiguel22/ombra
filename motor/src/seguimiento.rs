@@ -45,7 +45,10 @@ impl Seguidor {
         Self::default()
     }
 
-    pub fn actualizar(&mut self, fotograma: usize, cajas: &[Caja]) {
+    /// Empareja las cajas de un fotograma con las caras conocidas.
+    /// Devuelve a qué cara (id) se asignó cada caja, en el mismo orden.
+    pub fn actualizar(&mut self, fotograma: usize, cajas: &[Caja]) -> Vec<u32> {
+        let mut asignadas = vec![0u32; cajas.len()];
         let pred: Vec<Caja> = self.pistas.iter().map(|p| suma(p.caja, p.vel)).collect();
         let mut pares: Vec<(f32, usize, usize)> = Vec::new();
         for (i, pp) in pred.iter().enumerate() {
@@ -76,6 +79,7 @@ impl Seguidor {
             p.caja = nueva;
             p.perdidos = 0;
             let id = p.id;
+            asignadas[j] = id;
             self.anotar(id, fotograma, nueva);
         }
         for (i, p) in self.pistas.iter_mut().enumerate() {
@@ -90,10 +94,12 @@ impl Seguidor {
                 self.sig += 1;
                 let id = self.sig;
                 self.pistas.push(Pista { id, caja: *c, vel: [0.0; 4], perdidos: 0 });
+                asignadas[j] = id;
                 self.anotar(id, fotograma, *c);
             }
         }
         self.pistas.retain(|p| p.perdidos <= MAX_HUECO);
+        asignadas
     }
 
     fn anotar(&mut self, id: u32, fotograma: usize, c: Caja) {
@@ -105,19 +111,30 @@ impl Seguidor {
         self.vistas.values().filter(|v| v.len() >= MIN_VISTAS).count()
     }
 
-    /// Cajas finales por fotograma, con huecos rellenados.
-    pub fn cajas_por_fotograma(&self, total: usize) -> Vec<Vec<Caja>> {
-        let mut out = vec![Vec::new(); total];
-        let mut poner = |f: i64, c: Caja| {
-            if f >= 0 && (f as usize) < total {
-                out[f as usize].push(c);
-            }
-        };
-        for vistas in self.vistas.values() {
+    /// Cada cara (vista al menos MIN_VISTAS veces) con sus cajas finales por
+    /// fotograma: huecos rellenados y unos fotogramas de margen. Ordenadas por
+    /// su primera aparición.
+    pub fn pistas_completas(&self, total: usize) -> Vec<(u32, BTreeMap<usize, Caja>)> {
+        let mut out = Vec::new();
+        for (id, vistas) in &self.vistas {
             if vistas.len() < MIN_VISTAS {
                 continue;
             }
+            let mut cajas = BTreeMap::new();
+            let mut poner = |f: i64, c: Caja| {
+                if f >= 0 && (f as usize) < total {
+                    cajas.insert(f as usize, c);
+                }
+            };
             let fr: Vec<(usize, Caja)> = vistas.iter().map(|(f, c)| (*f, *c)).collect();
+            let (primero, c0) = fr[0];
+            for g in (primero as i64 - RELLENO as i64)..primero as i64 {
+                poner(g, c0);
+            }
+            let (ultimo, cu) = *fr.last().unwrap();
+            for g in ultimo + 1..=ultimo + RELLENO {
+                poner(g as i64, cu);
+            }
             for (k, (f, c)) in fr.iter().enumerate() {
                 poner(*f as i64, *c);
                 if let Some((sig, cs)) = fr.get(k + 1) {
@@ -134,13 +151,20 @@ impl Seguidor {
                     }
                 }
             }
-            let (primero, c0) = fr[0];
-            for g in (primero as i64 - RELLENO as i64)..primero as i64 {
-                poner(g, c0);
+            if !cajas.is_empty() {
+                out.push((*id, cajas));
             }
-            let (ultimo, cu) = *fr.last().unwrap();
-            for g in ultimo + 1..=ultimo + RELLENO {
-                poner(g as i64, cu);
+        }
+        out.sort_by_key(|(id, c)| (c.keys().next().copied().unwrap_or(0), *id));
+        out
+    }
+
+    /// Cajas finales por fotograma, con huecos rellenados.
+    pub fn cajas_por_fotograma(&self, total: usize) -> Vec<Vec<Caja>> {
+        let mut out = vec![Vec::new(); total];
+        for (_, cajas) in self.pistas_completas(total) {
+            for (f, c) in cajas {
+                out[f].push(c);
             }
         }
         out

@@ -1,5 +1,5 @@
 //! Operaciones sobre imágenes RGB en memoria: redimensionar, recortar y los
-//! efectos que tapan las caras. Sin dependencias.
+//! efectos que tapan las caras. Solo usa `image` para codificar las vistas previas.
 
 use crate::tipos::{Caja, Efecto, Imagen};
 
@@ -153,4 +153,42 @@ pub fn tapar(img: &mut Imagen, caja: Caja, efecto: Efecto, bloques: usize) {
             }
         }
     }
+}
+
+/// Reduce la imagen para que su lado mayor sea como mucho `lado` (no amplía).
+pub fn encoger(img: &Imagen, lado: usize) -> Imagen {
+    let mayor = img.w.max(img.h);
+    if mayor <= lado {
+        return img.clone();
+    }
+    let k = lado as f32 / mayor as f32;
+    let nw = ((img.w as f32 * k).round() as usize).max(1);
+    let nh = ((img.h as f32 * k).round() as usize).max(1);
+    redimensionar(img, nw, nh)
+}
+
+/// Recorte pequeño de una cara (con algo de margen) para enseñarla en la revisión.
+pub fn miniatura(img: &Imagen, caja: Caja, lado: usize) -> Option<Imagen> {
+    let [x1, y1, x2, y2] = ampliar(caja, 0.25, img.w, img.h);
+    if x2 - x1 < 2 || y2 - y1 < 2 {
+        return None;
+    }
+    Some(encoger(&recortar(img, x1, y1, x2 - x1, y2 - y1), lado))
+}
+
+/// Codifica en JPEG (para las vistas previas de la interfaz).
+pub fn a_jpeg(img: &Imagen, calidad: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, calidad).encode(
+        &img.data,
+        img.w as u32,
+        img.h as u32,
+        image::ExtendedColorType::Rgb8,
+    );
+    out
+}
+
+/// Multiplica una caja por un factor (cambio de escala de la imagen).
+pub fn escalar(c: Caja, k: f32) -> Caja {
+    [c[0] * k, c[1] * k, c[2] * k, c[3] * k]
 }

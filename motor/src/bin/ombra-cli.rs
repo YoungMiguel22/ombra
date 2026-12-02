@@ -28,6 +28,7 @@ fn idioma_del_sistema() -> &'static str {
 fn nombre_fase(idioma: &str, f: Fase) -> &'static str {
     match f {
         Fase::Analizando => tr(idioma, "cares", "caras", "faces"),
+        Fase::Revision => tr(idioma, "revisió", "revisión", "review"),
         Fase::Voz => tr(idioma, "veu", "voz", "voice"),
         Fase::Guardando => tr(idioma, "desant", "guardando", "saving"),
         Fase::Listo => tr(idioma, "fet", "listo", "done"),

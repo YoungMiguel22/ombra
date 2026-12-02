@@ -1,4 +1,4 @@
-//! Ombración de voz (procesado propio, sin dependencias).
+//! Anonimización de voz (procesado propio, sin dependencias).
 //!
 //! Una voz se reconoce sobre todo por su TONO (lo grave o agudo) y su TIMBRE
 //! (los formantes, que dependen de la forma de la garganta y la boca). Aquí
@@ -39,7 +39,7 @@ pub fn parametros(p: PresetVoz) -> Option<ParamVoz> {
     })
 }
 
-/// Ombra `x` (mono, frecuencia `sr`). Devuelve un audio de la misma duración.
+/// Anonimiza `x` (mono, frecuencia `sr`). Devuelve un audio de la misma duración.
 pub fn anonimizar(x: &[f32], sr: usize, preset: PresetVoz, semilla: f64, avance: &mut dyn FnMut(f32)) -> Vec<f32> {
     let Some(p) = parametros(preset) else { return x.to_vec() };
     if x.is_empty() {

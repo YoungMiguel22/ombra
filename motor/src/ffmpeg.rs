@@ -275,6 +275,32 @@ impl Drop for LectorFotogramas {
     }
 }
 
+/// Un solo fotograma del vídeo en el segundo `t`, reescalado a w x h (para la revisión).
+pub fn fotograma(ruta: &Path, t: f64, w: usize, h: usize) -> Resultado<Vec<u8>> {
+    let tam = w * h * 3;
+    // cerca del final la duración es aproximada: si no sale nada, se prueba un poco antes
+    for atras in [0.0, 0.5, 2.0] {
+        let ts = format!("{:.3}", (t - atras).max(0.0));
+        let out = comando()
+            .args(["-v", "error", "-ss", &ts, "-i"])
+            .arg(ruta)
+            .args(["-map", "0:v:0", "-frames:v", "1", "-vf"])
+            .arg(format!("scale={w}:{h}:flags=area"))
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| Error::SinFfmpeg(e.to_string()))?;
+        if out.stdout.len() >= tam {
+            return Ok(out.stdout[..tam].to_vec());
+        }
+        if !out.status.success() {
+            return Err(Error::Abrir(ultimas_lineas(&String::from_utf8_lossy(&out.stderr))));
+        }
+    }
+    Err(Error::Abrir("sin fotograma".into()))
+}
+
 /// Audio de entrada del codificador.
 pub enum AudioSalida {
     Ninguno,

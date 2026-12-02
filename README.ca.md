@@ -11,8 +11,9 @@
 </div>
 
 <p align="center">
-  <b>Ombra</b> anonimitza fotos, vídeos i àudios <b>de manera automàtica</b>: pixela les cares (seguint-les
-  als vídeos) i canvia la veu perquè no es reconegui ningú.<br>
+  <b>Ombra</b> anonimitza fotos, vídeos i àudios: troba i tapa les cares (seguint-les als vídeos),
+  canvia la veu perquè no es reconegui ningú i esborra les dades ocultes. Abans de desar, veus
+  exactament què es taparà i decideixes tu.<br>
   <b>Tot es processa al teu ordinador</b>: no es puja res a internet.
 </p>
 
@@ -25,21 +26,42 @@
 
 ## Què fa
 
-- **Fotos** → troba totes les cares (també petites o llunyanes) i les pixela.
+- **Fotos** → troba totes les cares (també petites o llunyanes) i les tapa.
 - **Vídeos** → cerca les cares a cada fotograma **fent servir tots els nuclis de la CPU**, les
   **segueix** encara que es moguin i omple els moments en què el detector les perd (de perfil,
   tapades un instant, mogudes). A més, **canvia la veu**.
 - **Àudios** (notes de veu, entrevistes…) → canvia la veu.
 - **Esborra les dades ocultes**: ubicació GPS, model del mòbil, data, autor…
-- Arrossegues fitxers o carpetes senceres i es processen sols, en cua. L'original no es toca:
-  el resultat es desa com a `nom_anonimo.ext`.
+- Arrossegues fitxers o carpetes senceres i s'analitzen l'un darrere l'altre, en cua. L'original
+  no es toca: el resultat es desa com a `nom_anonimo.ext`.
 
 | Opció | Valors |
 |---|---|
 | Cares | Pixelar · Difuminar · Tapar (oval negre) |
 | Veu | Una altra persona · Greu · Aguda · Robot · Sense canvis |
 | Cerca de cares | Ràpida · A fons (cares petites en vídeos grans, més lenta) |
+| Abans de desar | Revisar · Desar directament |
 | Desa a | Al costat de l'original · una altra carpeta |
+
+## Revisió abans de desar
+
+Quan una foto o un vídeo està analitzat, s'obre la pantalla de revisió amb tot el que Ombra ha
+trobat:
+
+- **Abans i després alhora**: arrossega la línia per comparar l'original amb el resultat, o
+  canvia a veure només l'*Original* o només el *Resultat*.
+- **Cada cara, amb la seva miniatura.** Tria quines es tapen i quines queden a la vista (la
+  periodista, la persona que ha acceptat sortir…) amb un clic a la llista o a la mateixa imatge.
+- **Tapa qualsevol altra cosa** arrossegant sobre la imatge: una matrícula, una acreditació, una
+  pantalla, el número d'un portal… Als vídeos, cada zona afegida pot tapar tot el vídeo o només
+  un tram (*Comença aquí* / *Acaba aquí*).
+- **Línia de temps** (vídeos): mostra quan surt cada cara i què es tapa a cada moment. Prem una
+  cara per anar-hi; avança fotograma a fotograma amb ← → (Maj + fletxa = un segon).
+- **Com es tapa** es pot canviar a cada fitxer sense tocar la configuració general.
+
+*Desa* aplica el que has decidit; si hi ha més fitxers esperant, s'obre el següent. Si a la
+configuració tries **Desar directament**, es tapa tot el que es trobi sense preguntar: útil per a
+lots grans. Amb diversos fitxers esperant, *Desa'ls tots* a la llista els desa d'un cop.
 
 ## Idiomes
 
@@ -88,8 +110,8 @@ al costat del programa per llegir i desar vídeo i àudio (és la part que més 
    cada cara d'un fotograma a l'altre. Els forats de fins a ~1,5 s en què no es detecta s'omplen
    interpolant, i es tapen uns quants fotogrames de més al principi i al final. *Millor tapar de
    més que de menys.*
-2. Es torna a llegir el vídeo a resolució completa, es tapen les cares i es desa en MP4
-   (H.264 + AAC).
+2. Es torna a llegir el vídeo a resolució completa, es tapa el que s'ha decidit a la revisió i es desa
+   en MP4 (H.264 + AAC).
 
 El pixelat fa servir pocs quadrats per cara, de manera que no es pot reconstruir; el difuminat
 també parteix d'un pixelat pel mateix motiu.
@@ -99,10 +121,6 @@ de la forma de la gola i la boca). Ombra canvia tots dos **per separat**: el to,
 l'àudio amb WSOLA i remostrejant-lo; el timbre, deformant l'envolupant de l'espectre (cepstre) amb
 un factor que, a més, varia lentament en el temps. Així no n'hi ha prou amb "desfer" un canvi de to
 per recuperar la veu. La durada no canvia: l'àudio continua sincronitzat amb el vídeo.
-
-> ⚠️ **Límits.** Cap detector troba el 100 % de les cares en totes les condicions: revisa el
-> resultat abans de publicar-lo. El canvi de veu canvia *com sona*, no *el que es diu*: noms o
-> adreces dits en veu alta continuen allà.
 
 ## Desenvolupament
 
@@ -134,6 +152,7 @@ motor/                   biblioteca en Rust amb tot el processament (sense inter
   src/detector.rs        YuNet: encaix 640x640, mosaics i descodificació
   src/modelo.rs          càrrega del model amb tract (incrustat a l'executable)
   src/seguimiento.rs     seguiment de cares i emplenat de forats
+  src/revision.rs        revisió: resultat de l'anàlisi i pla (què es tapa i què no)
   src/imagen.rs          pixelar / difuminar / tapar
   src/voz.rs             anonimització de veu (WSOLA, remostreig, formants, FFT)
   src/ffmpeg.rs          lectura i escriptura de vídeo i àudio amb ffmpeg
