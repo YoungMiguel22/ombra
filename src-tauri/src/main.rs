@@ -17,9 +17,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use ombra_motor::imagen::{a_jpeg, encoger, escalar, tapar_zona};
 use ombra_motor::transcripcion::{buscar_modelo, Whisper, NOMBRE_MODELO};
 use ombra_motor::{
-    analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Clase, Control,
-    Detector, Detectores, Efecto, Error, Fase, Imagen, Opciones, Pitido, Plan, Precision, PresetVoz, Progreso, Tipo,
-    Transcriptor, ZonaManual,
+    analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Calidad, Clase,
+    Control, Detector, Detectores, Efecto, Error, Fase, Imagen, Opciones, Pitido, Plan, Precision, PresetVoz, Progreso,
+    Tipo, Transcriptor, ZonaManual,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -45,6 +45,10 @@ struct Ajustes {
     texto: bool,
     /// datos personales dichos en voz alta: "pitido", "silencio" o "ninguno"
     pitido: String,
+    /// "normal", "alta" o "reducida"
+    calidad: String,
+    /// usar la tarjeta gráfica para guardar vídeo (si falla, se usa la CPU)
+    gpu: bool,
 }
 
 impl Default for Ajustes {
@@ -59,6 +63,8 @@ impl Default for Ajustes {
             revisar: true,
             texto: true,
             pitido: "pitido".into(),
+            calidad: "normal".into(),
+            gpu: true,
         }
     }
 }
@@ -73,6 +79,8 @@ impl Ajustes {
             confianza: self.confianza.clamp(0.2, 0.9),
             texto: self.texto,
             pitido: Pitido::desde(&self.pitido).unwrap_or(Pitido::Pitido),
+            calidad: Calidad::desde(&self.calidad).unwrap_or(Calidad::Normal),
+            gpu: self.gpu,
         }
     }
 }
@@ -193,6 +201,9 @@ struct EventoProgreso {
     avance: f32,
     caras: Option<usize>,
     palabras: Option<usize>,
+    /// [pistas de audio extra, subtítulos] que no se han conservado
+    quitado: Option<(usize, usize)>,
+    codificador: Option<String>,
     salida: Option<String>,
     mensaje: Option<String>,
 }
@@ -215,6 +226,8 @@ fn emitir(app: &AppHandle, id: &str, p: &Progreso) {
             avance: p.avance,
             caras: p.caras,
             palabras: p.palabras,
+            quitado: p.quitado,
+            codificador: p.codificador.clone(),
             salida: p.salida.as_ref().map(|s| s.to_string_lossy().into_owned()),
             mensaje: p.mensaje.clone(),
         },
@@ -392,10 +405,11 @@ fn anadir_rutas(app: &AppHandle, estado: &Estado, rutas: Vec<PathBuf>) -> usize 
 // ---------------------------------------------------------------------------
 // Comandos que llama la interfaz
 // ---------------------------------------------------------------------------
-const EXTENSIONES: &[&str] = &[
-    "jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp", "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "3gp", "mts",
-    "m2ts", "mpg", "mpeg", "mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma", "amr",
-];
+/// Todo lo que se sabe abrir (en minúsculas y en mayúsculas: hay sistemas que distinguen).
+fn extensiones() -> Vec<String> {
+    use ombra_motor::procesar::{EXT_AUDIO, EXT_IMAGEN, EXT_VIDEO};
+    EXT_IMAGEN.iter().chain(EXT_VIDEO).chain(EXT_AUDIO).flat_map(|e| [e.to_string(), e.to_uppercase()]).collect()
+}
 
 #[tauri::command]
 fn leer_ajustes(estado: State<Estado>) -> Ajustes {
@@ -429,7 +443,10 @@ async fn elegir_archivos(app: AppHandle, estado: State<'_, Estado>) -> Result<us
             "Elige fotos, vídeos o audios",
             "Choose photos, videos or audio",
         ))
-        .add_filter(tr(&i, "Fotos, vídeos i àudios", "Fotos, vídeos y audios", "Photos, videos and audio"), EXTENSIONES)
+        .add_filter(
+            tr(&i, "Fotos, vídeos i àudios", "Fotos, vídeos y audios", "Photos, videos and audio"),
+            &extensiones().iter().map(String::as_str).collect::<Vec<_>>(),
+        )
         .blocking_pick_files();
     let rutas: Vec<PathBuf> = elegidos.unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).collect();
     Ok(anadir_rutas(&app, &estado, rutas))
@@ -578,6 +595,8 @@ struct DatosRevision {
     /// "pitido" o "silencio": cómo se tapan las palabras
     pitido: &'static str,
     idioma_voz: Option<String>,
+    /// [pistas de audio extra, subtítulos] que no se conservan
+    quitado: (usize, usize),
 }
 
 #[derive(Clone, Serialize)]
@@ -664,6 +683,7 @@ async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, Str
         efecto: efecto_texto(opciones.efecto),
         pitido: if opciones.pitido == Pitido::Silencio { "silencio" } else { "pitido" },
         idioma_voz: a.idioma_voz.clone(),
+        quitado: a.quitado,
         palabras: a
             .palabras
             .iter()

@@ -46,6 +46,19 @@
 | Datos dichos en voz alta | Pitido · Silencio · No tocar |
 | Antes de guardar | Revisar · Guardar directamente |
 | Guardar en | Junto al original · otra carpeta |
+| Calidad *(más opciones)* | Normal · Alta · Archivo pequeño (para enviar por mensaje o correo) |
+| Tarjeta gráfica *(más opciones)* | Usarla (NVIDIA, Intel o AMD; vídeos más rápidos) · No |
+
+## Formatos
+
+| | Abre | Guarda como |
+|---|---|---|
+| Fotos | JPG, PNG, WebP, TIFF, BMP, **HEIC/HEIF** (iPhone), AVIF | el mismo formato; HEIC y AVIF como JPG |
+| Vídeos | MP4, MOV, MKV, AVI, WebM, WMV, 3GP, MTS, MPG, **GIF animados** | MP4 (H.264 + AAC); los GIF como GIF |
+| Audios | MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WMA, AMR | el mismo formato (o M4A) |
+
+De un vídeo se conserva solo la primera pista de audio, y las pistas de subtítulos se quitan
+(pueden contener nombres). Cuando pasa, Ombra lo dice en la revisión y al terminar.
 
 ## Revisión antes de guardar
 
@@ -123,7 +136,8 @@ voz de Whisper** (~80 MB). Son lo que más ocupa de la descarga.
    rellenan interpolando, y se tapa unos fotogramas de más al principio y al final. *Mejor tapar
    de más que de menos.*
 2. Se vuelve a leer el vídeo a resolución completa, se tapa lo decidido en la revisión y se guarda
-   en MP4 (H.264 + AAC).
+   en MP4 (H.264 + AAC). Si hay una tarjeta gráfica que sepa comprimir vídeo (NVIDIA NVENC, Intel
+   Quick Sync o AMD AMF), se usa; si falla, sigue el procesador sin perder nada.
 
 El pixelado usa pocos cuadrados por cara, así que no se puede reconstruir; el desenfoque parte
 también de un pixelado por el mismo motivo.

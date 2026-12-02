@@ -455,3 +455,18 @@ body.con-revision .soltar { z-index: 30; }
 .pantalla-revision[data-tipo="audio"] .rev-principal { max-width: 860px; width: 100%; margin: 0 auto; }
 .pantalla-revision[data-tipo="audio"] .rev-transcripcion { max-height: none; font-size: 15px; padding: 14px 16px; }
 .pantalla-revision[data-tipo="audio"] .rev-palabra { font-size: 15px; }
+
+/* ---------- más opciones ---------- */
+.mas-ajustes { flex-basis: 100%; }
+.mas-ajustes summary {
+  cursor: pointer; color: var(--texto-2); font-size: 12.5px; width: max-content; list-style: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 0;
+}
+.mas-ajustes summary::-webkit-details-marker { display: none; }
+.mas-ajustes summary::before {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 0.12s ease;
+}
+.mas-ajustes[open] summary::before { transform: rotate(45deg); }
+.mas-ajustes summary:hover { color: var(--texto); }
+.mas-ajustes-cuerpo { display: flex; flex-wrap: wrap; gap: 14px 26px; padding-top: 12px; }

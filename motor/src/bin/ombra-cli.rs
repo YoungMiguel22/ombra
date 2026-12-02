@@ -2,7 +2,8 @@
 //!
 //!   ombra-cli foto.jpg video.mp4 carpeta/ [--voz neutra|grave|aguda|robot|ninguna]
 //!                 [--efecto pixelar|desenfocar|negro] [--precision normal|alta]
-//!                 [--texto si|no] [--pitido pitido|silencio|ninguno] [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
+//!                 [--texto si|no] [--pitido pitido|silencio|ninguno]
+//!                 [--calidad normal|alta|reducida] [--gpu si|no] [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
 //!
 //! El idioma de los mensajes sale de --idioma, de OMBRA_IDIOMA o de LANG.
 
@@ -12,8 +13,8 @@ use std::path::PathBuf;
 use ombra_motor::transcripcion::{buscar_modelo, Whisper};
 
 use ombra_motor::{
-    es_resultado, idioma_valido, modelo, procesar_archivo, tipo_de, tr, Control, Detector, Detectores, Efecto, Fase,
-    Opciones, Pitido, Precision, PresetVoz, Tipo, Transcriptor,
+    es_resultado, idioma_valido, modelo, procesar_archivo, tipo_de, tr, Calidad, Control, Detector, Detectores, Efecto,
+    Fase, Opciones, Pitido, Precision, PresetVoz, Tipo, Transcriptor,
 };
 
 fn idioma_del_sistema() -> &'static str {
@@ -76,6 +77,16 @@ fn main() {
                     "si" | "sí" | "yes" | "1" => true,
                     "no" | "0" => false,
                     _ => no_valido(idioma, "--texto"),
+                }
+            }
+            "--calidad" => {
+                op.calidad = Calidad::desde(&valor("--calidad")).unwrap_or_else(|| no_valido(idioma, "--calidad"))
+            }
+            "--gpu" => {
+                op.gpu = match valor("--gpu").as_str() {
+                    "si" | "sí" | "yes" | "1" => true,
+                    "no" | "0" => false,
+                    _ => no_valido(idioma, "--gpu"),
                 }
             }
             "--pitido" => {
@@ -180,6 +191,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = troba cares petites en vídeos (més lent)\n\
              \x20 --texto si|no                            tapar també el text: matrícules, cartells... (per defecte: si)\n\
              \x20 --pitido pitido|silencio|ninguno         dades personals dites en veu alta (per defecte: pitido)\n\
+             \x20 --calidad normal|alta|reducida           qualitat del que es desa (reducida = fitxers petits)\n\
+             \x20 --gpu si|no                              fer servir la targeta gràfica per desar vídeo (per defecte: si)\n\
              \x20 --salida CARPETA                         on es desa (per defecte: al costat de l'original)\n\
              \x20 --confianza 0.45                         més baix = troba més cares\n\
              \x20 --idioma ca|es|en                        idioma dels missatges",
@@ -189,6 +202,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = encuentra caras pequeñas en vídeos (más lento)\n\
              \x20 --texto si|no                            tapar también el texto: matrículas, carteles... (por defecto: si)\n\
              \x20 --pitido pitido|silencio|ninguno         datos personales dichos en voz alta (por defecto: pitido)\n\
+             \x20 --calidad normal|alta|reducida           calidad de lo que se guarda (reducida = archivos pequeños)\n\
+             \x20 --gpu si|no                              usar la tarjeta gráfica para guardar vídeo (por defecto: si)\n\
              \x20 --salida CARPETA                         dónde se guarda (por defecto: junto al original)\n\
              \x20 --confianza 0.45                         más bajo = encuentra más caras\n\
              \x20 --idioma ca|es|en                        idioma de los mensajes",
@@ -198,6 +213,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = finds small faces in videos (slower)\n\
              \x20 --texto si|no                            also cover text: licence plates, signs... (default: si)\n\
              \x20 --pitido pitido|silencio|ninguno         spoken personal data: bleep, silence or none (default: pitido)\n\
+             \x20 --calidad normal|alta|reducida           output quality (reducida = small files)\n\
+             \x20 --gpu si|no                              use the graphics card to save video (default: si)\n\
              \x20 --salida FOLDER                          where to save (default: next to the original)\n\
              \x20 --confianza 0.45                         lower = finds more faces\n\
              \x20 --idioma ca|es|en                        message language",

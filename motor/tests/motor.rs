@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::collections::BTreeMap;
 
 use ombra_motor::{
-    analizar, ffmpeg, guardar, modelo, procesar_archivo, texto, voz, Cara, Clase, Control, Detector, Detectores,
-    Efecto, Hallazgo, Imagen, Opciones, Pitido, Plan, PresetVoz, Resultado, Transcriptor, ZonaManual,
+    analizar, ffmpeg, guardar, modelo, procesar_archivo, texto, voz, Calidad, Cara, Clase, Control, Detector,
+    Detectores, Efecto, Hallazgo, Imagen, Opciones, Pitido, Plan, PresetVoz, Resultado, Transcriptor, ZonaManual,
 };
 
 /// Detector simulado: una "cara" fija en el centro.
@@ -497,4 +497,127 @@ fn el_pitido_tapa_solo_su_tramo() {
     let mut y = vec![0.0f32; sr * 2];
     pitar(&mut y, sr, &[(0.5, 1.0)], Pitido::Pitido);
     assert!(y[sr * 3 / 4 - 20..sr * 3 / 4 + 20].iter().any(|v| v.abs() > 0.2), "no hay pitido");
+}
+
+#[test]
+fn foto_heic_del_iphone_se_guarda_como_jpeg() {
+    let d = carpeta("heic");
+    let entrada = d.join("IMG_0001.HEIC");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/datos/foto.heic"), &entrada).unwrap();
+    let op = Opciones { efecto: Efecto::Negro, ..opciones() };
+    let salida = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert!(salida.to_string_lossy().ends_with("IMG_0001_anonimo.jpg"), "{salida:?}");
+    let res = image::open(&salida).unwrap().to_rgb8();
+    assert_eq!((res.width(), res.height()), (320, 240));
+    let c = res.get_pixel(160, 120).0;
+    assert!(c.iter().all(|v| *v < 10), "no se tapó la cara: {c:?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn gif_animado_se_tapa_y_se_guarda_como_gif() {
+    let d = carpeta("gif");
+    let entrada = d.join("meme.gif");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=160x120:rate=10:duration=1",
+        entrada.to_str().unwrap(),
+    ]);
+    let op = Opciones { efecto: Efecto::Negro, ..opciones() };
+    let salida = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert!(salida.to_string_lossy().ends_with("meme_anonimo.gif"), "{salida:?}");
+    let info = ffmpeg::informacion(&salida).unwrap();
+    assert!((info.duracion - 1.0).abs() < 0.2, "duración {}", info.duracion);
+    let f = ffmpeg::fotograma(&salida, 0.5, 160, 120).unwrap();
+    let i = (60 * 160 + 80) * 3;
+    assert!(f[i..i + 3].iter().all(|v| *v < 30), "no se tapó la cara en el GIF");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn se_avisa_de_pistas_de_audio_y_subtitulos_quitados() {
+    let d = carpeta("pistas");
+    let srt = d.join("subs.srt");
+    std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:01,000\nMe llamo Laura\n").unwrap();
+    let entrada = d.join("peli.mkv");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=160x120:rate=10:duration=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=200:duration=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=400:duration=1",
+        "-i",
+        srt.to_str().unwrap(),
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-map",
+        "2",
+        "-map",
+        "3",
+        "-c:v",
+        "libx264",
+        "-c:a",
+        "aac",
+        "-c:s",
+        "srt",
+        entrada.to_str().unwrap(),
+    ]);
+    let op = Opciones { voz: PresetVoz::Ninguna, ..opciones() };
+    let a = analizar(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert_eq!(a.quitado, (1, 1));
+    let mut quitado = None;
+    let salida =
+        guardar(&entrada, &a, &Plan::default(), &op, &mut |p| quitado = p.quitado.or(quitado), &Control::new())
+            .unwrap();
+    assert_eq!(quitado, Some((1, 1)));
+    let info = ffmpeg::informacion(&salida).unwrap();
+    assert_eq!((info.pistas_audio, info.subtitulos), (1, 0));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn la_calidad_reducida_ocupa_menos_que_la_alta() {
+    let d = carpeta("calidad");
+    let entrada = d.join("clip.mp4");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=25:duration=2",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "10",
+        "-pix_fmt",
+        "yuv420p",
+        entrada.to_str().unwrap(),
+    ]);
+    let tam = |calidad| {
+        let op = Opciones { calidad, gpu: false, voz: PresetVoz::Ninguna, ..opciones() };
+        let s = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+        std::fs::metadata(s).unwrap().len()
+    };
+    let (alta, reducida) = (tam(Calidad::Alta), tam(Calidad::Reducida));
+    assert!(reducida * 2 < alta, "alta {alta} B, reducida {reducida} B");
+    let _ = std::fs::remove_dir_all(d);
 }

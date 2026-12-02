@@ -7,10 +7,10 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
-use crate::tipos::{Error, Resultado};
+use crate::tipos::{Calidad, Error, Resultado};
 
 pub fn ruta_ffmpeg() -> PathBuf {
     if let Some(p) = std::env::var_os("OMBRA_FFMPEG") {
@@ -114,6 +114,10 @@ pub struct InfoMedio {
     pub video: Option<InfoVideo>,
     pub audio: bool,
     pub duracion: f64,
+    /// pistas de audio (solo se conserva la primera)
+    pub pistas_audio: usize,
+    /// pistas de subtítulos (no se conservan: pueden contener nombres)
+    pub subtitulos: usize,
 }
 
 pub fn informacion(ruta: &Path) -> Resultado<InfoMedio> {
@@ -138,6 +142,8 @@ pub fn informacion(ruta: &Path) -> Resultado<InfoMedio> {
 pub fn analizar_info(texto: &str) -> InfoMedio {
     let mut duracion = 0.0;
     let mut audio = false;
+    let mut pistas_audio = 0;
+    let mut subtitulos = 0;
     let mut video: Option<(usize, usize, f64)> = None;
     let mut rotacion = 0.0f64;
     let mut en_video = false;
@@ -154,6 +160,9 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
             en_video = false;
             if l.contains(": Audio:") {
                 audio = true;
+                pistas_audio += 1;
+            } else if l.contains(": Subtitle:") {
+                subtitulos += 1;
             } else if l.contains(": Video:") && !l.contains("attached pic") && video.is_none() {
                 let mut dims = None;
                 let mut fps = None;
@@ -205,7 +214,7 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
         let fotogramas = ((duracion * fps_num).round() as usize).max(1);
         InfoVideo { w, h, fps, fps_num, fotogramas }
     });
-    InfoMedio { video, audio, duracion }
+    InfoMedio { video, audio, duracion, pistas_audio, subtitulos }
 }
 
 /// "29.97" -> 29.97, "30k" -> 30000
@@ -312,7 +321,117 @@ pub enum AudioSalida {
     },
 }
 
-/// ffmpeg que recibe fotogramas RGB por stdin y escribe un MP4 sin metadatos.
+/// Con qué se comprime el vídeo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodecVideo {
+    /// CPU (siempre disponible)
+    X264,
+    /// tarjetas NVIDIA
+    Nvenc,
+    /// gráficos Intel (Quick Sync)
+    Qsv,
+    /// tarjetas AMD
+    Amf,
+    /// Mac
+    VideoToolbox,
+}
+
+impl CodecVideo {
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::X264 => "libx264",
+            Self::Nvenc => "h264_nvenc",
+            Self::Qsv => "h264_qsv",
+            Self::Amf => "h264_amf",
+            Self::VideoToolbox => "h264_videotoolbox",
+        }
+    }
+
+    /// Opciones del codificador para cada calidad.
+    fn opciones(self, calidad: Calidad) -> Vec<String> {
+        let q = |n: u32, a: u32, r: u32| calidad.elegir(n, a, r).to_string();
+        let v: Vec<String> = match self {
+            Self::X264 => vec![
+                "-preset".into(),
+                calidad.elegir("veryfast", "medium", "medium").into(),
+                "-crf".into(),
+                q(20, 17, 26),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            Self::Nvenc => ["-preset", "p4", "-rc", "vbr", "-b:v", "0", "-cq"]
+                .into_iter()
+                .map(String::from)
+                .chain([q(23, 19, 29), "-pix_fmt".into(), "yuv420p".into()])
+                .collect(),
+            Self::Qsv => vec!["-preset".into(), "medium".into(), "-global_quality".into(), q(23, 19, 29)]
+                .into_iter()
+                .chain(["-pix_fmt".into(), "nv12".into()])
+                .collect(),
+            Self::Amf => vec![
+                "-quality".into(),
+                "balanced".into(),
+                "-rc".into(),
+                "cqp".into(),
+                "-qp_i".into(),
+                q(21, 18, 27),
+                "-qp_p".into(),
+                q(23, 20, 29),
+                "-pix_fmt".into(),
+                "nv12".into(),
+            ],
+            Self::VideoToolbox => vec!["-q:v".into(), q(60, 75, 45), "-pix_fmt".into(), "yuv420p".into()],
+        };
+        let mut out = vec!["-c:v".to_string(), self.nombre().to_string()];
+        out.extend(v);
+        out
+    }
+}
+
+/// ¿Funciona de verdad este codificador en este equipo? (que ffmpeg lo traiga
+/// no quiere decir que haya una tarjeta que lo sepa usar)
+fn funciona(codec: CodecVideo) -> bool {
+    comando()
+        .args(["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:r=25:d=0.2"])
+        .args(codec.opciones(Calidad::Normal))
+        .args(["-f", "null", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// La tarjeta gráfica que sabe comprimir vídeo en este equipo, si hay alguna.
+/// Se prueba una sola vez. `OMBRA_GPU` lo fuerza ("nvenc", "qsv", "amf",
+/// "videotoolbox" o "no"), sin probarlo.
+pub fn codec_gpu() -> Option<CodecVideo> {
+    static ELEGIDO: OnceLock<Option<CodecVideo>> = OnceLock::new();
+    *ELEGIDO.get_or_init(|| {
+        let forzado = std::env::var("OMBRA_GPU").ok();
+        let candidatos: Vec<CodecVideo> = match forzado.as_deref() {
+            Some("nvenc") => return Some(CodecVideo::Nvenc),
+            Some("qsv") => return Some(CodecVideo::Qsv),
+            Some("amf") => return Some(CodecVideo::Amf),
+            Some("videotoolbox") => return Some(CodecVideo::VideoToolbox),
+            Some("no") => return None,
+            _ if cfg!(target_os = "macos") => vec![CodecVideo::VideoToolbox],
+            _ => vec![CodecVideo::Nvenc, CodecVideo::Qsv, CodecVideo::Amf],
+        };
+        candidatos.into_iter().find(|c| funciona(*c))
+    })
+}
+
+/// Formato de lo que se guarda.
+#[derive(Clone, Copy, Debug)]
+pub struct ParamsSalida {
+    pub codec: CodecVideo,
+    pub calidad: Calidad,
+    /// GIF animado (sin audio) en lugar de MP4
+    pub gif: bool,
+}
+
+/// ffmpeg que recibe fotogramas RGB por stdin y escribe un MP4 (o un GIF) sin metadatos.
 pub struct Codificador {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -321,7 +440,14 @@ pub struct Codificador {
 }
 
 impl Codificador {
-    pub fn crear(salida: &Path, w: usize, h: usize, fps: &str, audio: &AudioSalida) -> Resultado<Self> {
+    pub fn crear(
+        salida: &Path,
+        w: usize,
+        h: usize,
+        fps: &str,
+        audio: &AudioSalida,
+        params: &ParamsSalida,
+    ) -> Resultado<Self> {
         let mut c = comando();
         c.args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"]).arg(format!("{w}x{h}")).args([
             "-framerate",
@@ -329,45 +455,49 @@ impl Codificador {
             "-i",
             "pipe:0",
         ]);
-        match audio {
-            AudioSalida::Ninguno => {}
-            AudioSalida::Original(r) => {
-                c.arg("-i").arg(r);
+        if params.gif {
+            // paleta propia del vídeo para que los colores se vean bien
+            c.args([
+                "-filter_complex",
+                "[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+                "-loop",
+                "0",
+                "-map_metadata",
+                "-1",
+            ]);
+        } else {
+            match audio {
+                AudioSalida::Ninguno => {}
+                AudioSalida::Original(r) => {
+                    c.arg("-i").arg(r);
+                }
+                AudioSalida::Crudo { ruta, sr } => {
+                    c.args(["-f", "f32le", "-ar", &sr.to_string(), "-ac", "1", "-i"]).arg(ruta);
+                }
             }
-            AudioSalida::Crudo { ruta, sr } => {
-                c.args(["-f", "f32le", "-ar", &sr.to_string(), "-ac", "1", "-i"]).arg(ruta);
+            c.args(["-map", "0:v:0"]);
+            if !matches!(audio, AudioSalida::Ninguno) {
+                c.args(["-map", "1:a:0?"]);
             }
+            c.args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]);
+            c.args(params.codec.opciones(params.calidad));
+            c.args([
+                "-c:a",
+                "aac",
+                "-b:a",
+                params.calidad.elegir("160k", "256k", "96k"),
+                "-ar",
+                "48000",
+                // sin metadatos: ni ubicación, ni móvil, ni fecha, ni capítulos
+                "-map_metadata",
+                "-1",
+                "-map_chapters",
+                "-1",
+                "-movflags",
+                "+faststart",
+            ]);
         }
-        c.args(["-map", "0:v:0"]);
-        if !matches!(audio, AudioSalida::Ninguno) {
-            c.args(["-map", "1:a:0?"]);
-        }
-        c.args([
-            "-vf",
-            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "160k",
-            "-ar",
-            "48000",
-            // sin metadatos: ni ubicación, ni móvil, ni fecha, ni capítulos
-            "-map_metadata",
-            "-1",
-            "-map_chapters",
-            "-1",
-            "-movflags",
-            "+faststart",
-        ])
-        .arg(salida);
+        c.arg(salida);
         let mut child = c
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -439,14 +569,14 @@ pub fn a_bytes(x: &[f32]) -> Vec<u8> {
 }
 
 /// Guarda audio mono float32 en un archivo (formato según la extensión), sin metadatos.
-pub fn guardar_audio(salida: &Path, x: &[f32], sr: usize) -> Resultado<()> {
+pub fn guardar_audio(salida: &Path, x: &[f32], sr: usize, calidad: Calidad) -> Resultado<()> {
     let ext = salida.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let codec: &[&str] = match ext.as_str() {
         "wav" => &["-c:a", "pcm_s16le"],
-        "mp3" => &["-c:a", "libmp3lame", "-q:a", "2"],
+        "mp3" => &["-c:a", "libmp3lame", "-q:a", calidad.elegir("2", "0", "5")],
         "flac" => &["-c:a", "flac"],
-        "ogg" | "opus" => &["-c:a", "libopus", "-b:a", "96k"],
-        _ => &["-c:a", "aac", "-b:a", "160k"],
+        "ogg" | "opus" => &["-c:a", "libopus", "-b:a", calidad.elegir("96k", "160k", "48k")],
+        _ => &["-c:a", "aac", "-b:a", calidad.elegir("160k", "256k", "96k")],
     };
     let ar = if ext == "ogg" || ext == "opus" { "48000" } else { "44100" };
     let srs = sr.to_string();

@@ -76,6 +76,8 @@ pub struct Analisis {
     pub palabras: Vec<Palabra>,
     /// idioma detectado al transcribir ("es", "ca", "en"...)
     pub idioma_voz: Option<String>,
+    /// (pistas de audio extra, subtítulos) que no se conservan al guardar
+    pub quitado: (usize, usize),
     pub(crate) fps_texto: String,
     pub(crate) audio: bool,
     /// la foto ya abierta, para no volver a leerla al guardar sin revisar
@@ -93,6 +95,7 @@ impl Analisis {
             hallazgos: Vec::new(),
             palabras: Vec::new(),
             idioma_voz: None,
+            quitado: (0, 0),
             fps_texto: String::new(),
             audio: true,
             imagen: None,

@@ -93,13 +93,6 @@
           </div>
         </div>
         <div class="ajuste">
-          <span class="ajuste-titulo" id="lblPrec" data-i18n="busqueda"></span>
-          <div class="segmentos" role="radiogroup" aria-labelledby="lblPrec" data-clave="precision">
-            <button type="button" role="radio" data-valor="normal" data-i18n="precNormal" data-i18n-title="precNormalT"></button>
-            <button type="button" role="radio" data-valor="alta" data-i18n="precAlta" data-i18n-title="precAltaT"></button>
-          </div>
-        </div>
-        <div class="ajuste">
           <span class="ajuste-titulo" id="lblTexto" data-i18n="optTexto"></span>
           <div class="segmentos" role="radiogroup" aria-labelledby="lblTexto" data-clave="texto">
             <button type="button" role="radio" data-valor="true" data-i18n="textoTapar" data-i18n-title="textoTaparT"></button>
@@ -129,6 +122,33 @@
             <button id="btnSalidaOriginal" class="btn pequeno fantasma" type="button" data-i18n="juntoOriginal" hidden></button>
           </div>
         </div>
+        <details class="mas-ajustes">
+          <summary data-i18n="masOpciones"></summary>
+          <div class="mas-ajustes-cuerpo">
+            <div class="ajuste">
+              <span class="ajuste-titulo" id="lblPrec" data-i18n="busqueda"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblPrec" data-clave="precision">
+                <button type="button" role="radio" data-valor="normal" data-i18n="precNormal" data-i18n-title="precNormalT"></button>
+                <button type="button" role="radio" data-valor="alta" data-i18n="precAlta" data-i18n-title="precAltaT"></button>
+              </div>
+            </div>
+            <div class="ajuste">
+              <span class="ajuste-titulo" id="lblCalidad" data-i18n="optCalidad"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblCalidad" data-clave="calidad">
+                <button type="button" role="radio" data-valor="normal" data-i18n="calNormal" data-i18n-title="calNormalT"></button>
+                <button type="button" role="radio" data-valor="alta" data-i18n="calAlta" data-i18n-title="calAltaT"></button>
+                <button type="button" role="radio" data-valor="reducida" data-i18n="calReducida" data-i18n-title="calReducidaT"></button>
+              </div>
+            </div>
+            <div class="ajuste">
+              <span class="ajuste-titulo" id="lblGpu" data-i18n="optGpu"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblGpu" data-clave="gpu">
+                <button type="button" role="radio" data-valor="true" data-i18n="gpuSi" data-i18n-title="gpuSiT"></button>
+                <button type="button" role="radio" data-valor="false" data-i18n="gpuNo" data-i18n-title="gpuNoT"></button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <section class="lista-sec" data-i18n-aria="archivos">

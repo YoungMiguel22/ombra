@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::ffmpeg::{self, AudioSalida, Codificador, LectorFotogramas};
+use crate::ffmpeg::{self, AudioSalida, CodecVideo, Codificador, LectorFotogramas, ParamsSalida};
 use crate::imagen::{miniatura, tapar_zona};
 use crate::revision::{Analisis, Clase, Hallazgo, Plan};
 use crate::seguimiento::{Seguidor, RELLENO};
@@ -19,8 +19,11 @@ use crate::tipos::{
 use crate::transcripcion::{pitar, Palabra, Pitido, FRECUENCIA_WHISPER};
 use crate::voz::{anonimizar, FRECUENCIA_VOZ};
 
-pub const EXT_IMAGEN: &[&str] = &["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"];
-pub const EXT_VIDEO: &[&str] = &["mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "3gp", "mts", "m2ts", "mpg", "mpeg"];
+/// HEIC/HEIF (iPhone) y AVIF se abren con ffmpeg y se guardan como JPEG.
+pub const EXT_IMAGEN: &[&str] = &["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif"];
+/// Los GIF se tratan como vídeos (pueden ser animados) y se guardan como GIF.
+pub const EXT_VIDEO: &[&str] =
+    &["mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "3gp", "mts", "m2ts", "mpg", "mpeg", "gif"];
 pub const EXT_AUDIO: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma", "amr"];
 
 /// Los vídeos se analizan a esta resolución máxima (las caras se tapan a resolución completa).
@@ -145,7 +148,9 @@ fn analizar_audio(
     control: &Control,
 ) -> Resultado<Analisis> {
     let (palabras, idioma_voz) = transcribir(ruta, op, detectores, av, control)?;
-    Ok(Analisis { palabras, idioma_voz, ..Analisis::solo_audio() })
+    let quitado =
+        ffmpeg::informacion(ruta).map(|i| (i.pistas_audio.saturating_sub(1), i.subtitulos)).unwrap_or_default();
+    Ok(Analisis { palabras, idioma_voz, quitado, ..Analisis::solo_audio() })
 }
 
 /// La voz anonimizada y con los datos personales pitados (mono, `FRECUENCIA_VOZ`).
@@ -299,6 +304,7 @@ fn analizar_video(
     control.comprobar()?;
     let (palabras, idioma_voz) =
         if info.audio { transcribir(ruta, op, detectores, av, control)? } else { (Vec::new(), None) };
+    let quitado = (info.pistas_audio.saturating_sub(1), info.subtitulos);
     let caras = seguidor.pistas_completas(n).into_iter().map(|p| (Clase::Cara, p));
     let textos = seguidor_texto.pistas_completas(n).into_iter().map(|p| (Clase::Texto, p));
     let hallazgos = caras
@@ -314,6 +320,7 @@ fn analizar_video(
         hallazgos,
         palabras,
         idioma_voz,
+        quitado,
         fps_texto: v.fps.clone(),
         audio: info.audio,
         imagen: None,
@@ -328,7 +335,6 @@ fn guardar_video(
     av: &mut Avisador,
     control: &Control,
 ) -> Resultado<PathBuf> {
-    let (w, h) = (a.w, a.h);
     let tapadas = a.tapadas(plan);
 
     // --- voz ---
@@ -349,37 +355,80 @@ fn guardar_video(
     control.comprobar()?;
 
     // --- tapar y guardar ---
-    let destino = ruta_salida(ruta, op.carpeta_salida.as_deref(), "mp4")?;
-    let parcial = destino.with_extension("parcial.mp4");
-    let resultado = (|| -> Resultado<()> {
-        let mut cod = Codificador::crear(&parcial, w, h, &a.fps_texto, &audio)?;
-        let mut lector = LectorFotogramas::abrir(ruta, &a.fps_texto, w, h)?;
-        let mut f = 0usize;
-        av.avisar(Progreso::nuevo(Fase::Guardando, 0.0).con_caras(tapadas));
-        while let Some(datos) = lector.siguiente()? {
-            control.comprobar()?;
-            let mut im = Imagen { data: datos, w, h };
-            for (c, forma) in a.cajas_en(f, plan) {
-                tapar_zona(&mut im, c, forma, op.efecto, 1.0);
-            }
-            cod.escribir(&im.data)?;
-            f += 1;
-            av.avisar(
-                Progreso::nuevo(Fase::Guardando, (f as f32 / a.fotogramas.max(1) as f32).min(0.99)).con_caras(tapadas),
-            );
-        }
-        control.comprobar()?;
-        cod.terminar()
-    })();
-    if let Err(e) = resultado {
-        let _ = std::fs::remove_file(&parcial);
-        return Err(e);
+    let gif = extension(ruta) == "gif";
+    let ext = if gif { "gif" } else { "mp4" };
+    let destino = ruta_salida(ruta, op.carpeta_salida.as_deref(), ext)?;
+    let parcial = destino.with_extension(format!("parcial.{ext}"));
+    // primero la tarjeta gráfica (si se quiere y la hay); si falla, la CPU
+    let mut codecs = Vec::new();
+    if op.gpu && !gif {
+        codecs.extend(ffmpeg::codec_gpu());
     }
+    codecs.push(CodecVideo::X264);
+    let mut ultimo_error = None;
+    let mut usado = None;
+    for codec in codecs {
+        let params = ParamsSalida { codec, calidad: op.calidad, gif };
+        match tapar_y_codificar(ruta, a, plan, op, &params, &audio, &parcial, av, control, tapadas) {
+            Ok(()) => {
+                usado = Some(codec);
+                break;
+            }
+            Err(Error::Cancelado) => {
+                let _ = std::fs::remove_file(&parcial);
+                return Err(Error::Cancelado);
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&parcial);
+                ultimo_error = Some(e);
+            }
+        }
+    }
+    let Some(usado) = usado else {
+        return Err(ultimo_error.unwrap_or_else(|| Error::Guardar("vídeo".into())));
+    };
     std::fs::rename(&parcial, &destino)?;
     let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_caras(tapadas).con_palabras(pitadas);
+    fin.quitado = Some(a.quitado);
+    fin.codificador = Some(if gif { "gif".into() } else { usado.nombre().into() });
     fin.salida = Some(destino.clone());
     av.avisar(fin);
     Ok(destino)
+}
+
+/// Lee el vídeo, tapa lo que diga el plan en cada fotograma y lo comprime en `parcial`.
+#[allow(clippy::too_many_arguments)]
+fn tapar_y_codificar(
+    ruta: &Path,
+    a: &Analisis,
+    plan: &Plan,
+    op: &Opciones,
+    params: &ParamsSalida,
+    audio: &AudioSalida,
+    parcial: &Path,
+    av: &mut Avisador,
+    control: &Control,
+    tapadas: usize,
+) -> Resultado<()> {
+    let (w, h) = (a.w, a.h);
+    let mut cod = Codificador::crear(parcial, w, h, &a.fps_texto, audio, params)?;
+    let mut lector = LectorFotogramas::abrir(ruta, &a.fps_texto, w, h)?;
+    let mut f = 0usize;
+    av.avisar(Progreso::nuevo(Fase::Guardando, 0.0).con_caras(tapadas));
+    while let Some(datos) = lector.siguiente()? {
+        control.comprobar()?;
+        let mut im = Imagen { data: datos, w, h };
+        for (c, forma) in a.cajas_en(f, plan) {
+            tapar_zona(&mut im, c, forma, op.efecto, 1.0);
+        }
+        cod.escribir(&im.data)?;
+        f += 1;
+        av.avisar(
+            Progreso::nuevo(Fase::Guardando, (f as f32 / a.fotogramas.max(1) as f32).min(0.99)).con_caras(tapadas),
+        );
+    }
+    control.comprobar()?;
+    cod.terminar()
 }
 
 // ---------------------------------------------------------------------------
@@ -401,8 +450,9 @@ fn guardar_audio(
         if ["wav", "mp3", "flac", "ogg", "opus", "m4a"].contains(&ext.as_str()) { ext } else { "m4a".into() };
     let destino = ruta_salida(ruta, op.carpeta_salida.as_deref(), &ext_salida)?;
     av.avisar(Progreso::nuevo(Fase::Guardando, 0.97));
-    ffmpeg::guardar_audio(&destino, &y, FRECUENCIA_VOZ)?;
+    ffmpeg::guardar_audio(&destino, &y, FRECUENCIA_VOZ, op.calidad)?;
     let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_palabras(pitadas);
+    fin.quitado = Some(a.quitado);
     fin.salida = Some(destino.clone());
     av.avisar(fin);
     Ok(destino)

@@ -90,6 +90,14 @@ function prepararSegmentos() {
 }
 
 // ------------------------------------------------------------------ lista
+/** "1 pista de audio extra, 2 subtítulos" (vacío si no se quita nada). */
+function listaQuitado([pistas, subtitulos] = [0, 0]) {
+  const partes = [];
+  if (pistas) partes.push(pistas === 1 ? t("pistaExtra") : t("pistasExtra", { n: pistas }));
+  if (subtitulos) partes.push(subtitulos === 1 ? t("subtitulo1") : t("subtitulosN", { n: subtitulos }));
+  return partes.join(", ");
+}
+
 function textoEstado(e) {
   const pct = `${Math.round(e.avance * 100)} %`;
   const caras = e.caras != null ? ` · ${e.caras} ${e.caras === 1 ? t("cara") : t("caras_n")}` : "";
@@ -110,6 +118,9 @@ function textoEstado(e) {
         partes.push(e.caras ? `${e.caras} ${e.caras === 1 ? t("caraTapada") : t("carasTapadas")}` : t("sinCaras"));
       if (e.datos.tipo !== "imagen" && e.voz !== "ninguna") partes.push(t("vozCambiada"));
       if (e.palabras) partes.push(e.palabras === 1 ? t("palabraPitada") : t("palabrasPitadas", { n: e.palabras }));
+      if (e.codificador && !["libx264", "gif"].includes(e.codificador)) partes.push(t("conGpu"));
+      const quitado = listaQuitado(e.quitado);
+      if (quitado) partes.push(t("quitados", { lista: quitado }));
       return [t("listo"), ...partes].join(" · ");
     }
     case "revision": {
@@ -802,7 +813,10 @@ function pintarResumenRevision() {
         ? t(silencio ? "resumenSilencio1" : "resumenPalabra")
         : t(silencio ? "resumenSilencio" : "resumenPalabras", { n: w }),
     );
-  $("revResumen").textContent = tapado + z + w === 0 ? t("resumenNada") : partes.join(" · ");
+  const quitado = listaQuitado(rev.datos.quitado);
+  $("revResumen").textContent =
+    (tapado + z + w === 0 ? t("resumenNada") : partes.join(" · ")) +
+    (quitado ? ` · ${t("seQuitaran", { lista: quitado })}` : "");
   const quedan = pendientesDeRevision().length;
   $("revGuardar").textContent = quedan ? t("guardarSeguir", { n: quedan }) : t("guardar");
 }
@@ -973,6 +987,8 @@ async function iniciar() {
     e.avance = p.avance;
     if (p.caras != null) e.caras = p.caras;
     if (p.palabras != null) e.palabras = p.palabras;
+    if (p.quitado) e.quitado = p.quitado;
+    if (p.codificador) e.codificador = p.codificador;
     if (p.salida) e.salida = p.salida;
     if (p.mensaje) e.mensaje = p.mensaje;
     pintarItem(e);

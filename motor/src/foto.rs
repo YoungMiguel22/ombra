@@ -92,6 +92,7 @@ pub fn analizar_foto(
         hallazgos,
         palabras: Vec::new(),
         idioma_voz: None,
+        quitado: (0, 0),
         fps_texto: String::new(),
         audio: false,
         imagen: Some(img),
@@ -121,6 +122,8 @@ pub fn guardar_foto(
     let ext = ruta.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let ext_salida = match ext.as_str() {
         "jpg" | "jpeg" | "png" | "webp" | "tif" | "tiff" => ext.clone(),
+        // HEIC (iPhone) y AVIF no se pueden escribir: JPEG, que abre cualquier programa
+        "heic" | "heif" | "avif" => "jpg".to_string(),
         _ => "png".to_string(),
     };
     let destino = ruta_salida(ruta, op.carpeta_salida.as_deref(), &ext_salida)?;
@@ -129,7 +132,7 @@ pub fn guardar_foto(
         match ext_salida.as_str() {
             "jpg" | "jpeg" => {
                 let f = BufWriter::new(File::create(&destino)?);
-                JpegEncoder::new_with_quality(f, 92).encode_image(&rgb)
+                JpegEncoder::new_with_quality(f, op.calidad.elegir(92, 97, 85)).encode_image(&rgb)
             }
             "webp" => rgb.save_with_format(&destino, ImageFormat::WebP),
             "tif" | "tiff" => rgb.save_with_format(&destino, ImageFormat::Tiff),

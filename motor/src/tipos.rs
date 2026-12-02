@@ -40,6 +40,36 @@ pub enum PresetVoz {
     Ninguna,
 }
 
+/// Calidad de lo que se guarda.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Calidad {
+    Normal,
+    /// más fiel al original, archivos más grandes
+    Alta,
+    /// archivos más pequeños (para enviar), algo menos de calidad
+    Reducida,
+}
+
+impl Calidad {
+    pub fn desde(s: &str) -> Option<Self> {
+        Some(match s {
+            "normal" => Self::Normal,
+            "alta" => Self::Alta,
+            "reducida" => Self::Reducida,
+            _ => return None,
+        })
+    }
+
+    /// Elige el valor que toca: (normal, alta, reducida).
+    pub fn elegir<T>(self, normal: T, alta: T, reducida: T) -> T {
+        match self {
+            Self::Normal => normal,
+            Self::Alta => alta,
+            Self::Reducida => reducida,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Precision {
     Normal,
@@ -93,6 +123,9 @@ pub struct Opciones {
     pub texto: bool,
     /// cómo se tapan los datos personales dichos en voz alta (o no se buscan)
     pub pitido: Pitido,
+    pub calidad: Calidad,
+    /// usar la tarjeta gráfica para guardar vídeo, si la hay (si falla, se usa la CPU)
+    pub gpu: bool,
 }
 
 impl Default for Opciones {
@@ -105,6 +138,8 @@ impl Default for Opciones {
             confianza: 0.45,
             texto: true,
             pitido: Pitido::Pitido,
+            calidad: Calidad::Normal,
+            gpu: true,
         }
     }
 }
@@ -146,13 +181,26 @@ pub struct Progreso {
     pub caras: Option<usize>,
     /// palabras que se pitan (al terminar)
     pub palabras: Option<usize>,
+    /// pistas de audio extra y subtítulos que no se han conservado (al terminar)
+    pub quitado: Option<(usize, usize)>,
+    /// con qué se codificó el vídeo ("libx264", "h264_nvenc"...), al terminar
+    pub codificador: Option<String>,
     pub salida: Option<PathBuf>,
     pub mensaje: Option<String>,
 }
 
 impl Progreso {
     pub fn nuevo(fase: Fase, avance: f32) -> Self {
-        Self { fase, avance, caras: None, palabras: None, salida: None, mensaje: None }
+        Self {
+            fase,
+            avance,
+            caras: None,
+            palabras: None,
+            quitado: None,
+            codificador: None,
+            salida: None,
+            mensaje: None,
+        }
     }
     pub fn con_caras(mut self, n: usize) -> Self {
         self.caras = Some(n);

@@ -45,6 +45,19 @@
 | Dades dites en veu alta | Xiulet · Silenci · No tocar |
 | Abans de desar | Revisar · Desar directament |
 | Desa a | Al costat de l'original · una altra carpeta |
+| Qualitat *(més opcions)* | Normal · Alta · Fitxer petit (per enviar per missatge o correu) |
+| Targeta gràfica *(més opcions)* | Fer-la servir (NVIDIA, Intel o AMD; vídeos més ràpids) · No |
+
+## Formats
+
+| | Obre | Desa com a |
+|---|---|---|
+| Fotos | JPG, PNG, WebP, TIFF, BMP, **HEIC/HEIF** (iPhone), AVIF | el mateix format; HEIC i AVIF com a JPG |
+| Vídeos | MP4, MOV, MKV, AVI, WebM, WMV, 3GP, MTS, MPG, **GIF animats** | MP4 (H.264 + AAC); els GIF com a GIF |
+| Àudios | MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WMA, AMR | el mateix format (o M4A) |
+
+D'un vídeo només es conserva la primera pista d'àudio, i les pistes de subtítols es treuen (poden
+contenir noms). Quan passa, Ombra ho diu a la revisió i en acabar.
 
 ## Revisió abans de desar
 
@@ -120,7 +133,8 @@ van dues peces: **ffmpeg**, per llegir i desar vídeo i àudio, i el **model de 
    interpolant, i es tapen uns quants fotogrames de més al principi i al final. *Millor tapar de
    més que de menys.*
 2. Es torna a llegir el vídeo a resolució completa, es tapa el que s'ha decidit a la revisió i es desa
-   en MP4 (H.264 + AAC).
+   en MP4 (H.264 + AAC). Si hi ha una targeta gràfica que sàpiga comprimir vídeo (NVIDIA NVENC,
+   Intel Quick Sync o AMD AMF), es fa servir; si falla, continua el processador sense perdre res.
 
 El pixelat fa servir pocs quadrats per cara, de manera que no es pot reconstruir; el difuminat
 també parteix d'un pixelat pel mateix motiu.

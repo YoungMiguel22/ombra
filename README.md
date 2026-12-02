@@ -45,6 +45,19 @@
 | Spoken personal data | Bleep · Silence · Leave |
 | Before saving | Review · Save directly |
 | Save to | Next to the original · another folder |
+| Quality *(more options)* | Normal · High · Small file (to send by message or email) |
+| Graphics card *(more options)* | Use it (NVIDIA, Intel or AMD; faster videos) · No |
+
+## Formats
+
+| | Opens | Saves as |
+|---|---|---|
+| Photos | JPG, PNG, WebP, TIFF, BMP, **HEIC/HEIF** (iPhone), AVIF | the same format; HEIC and AVIF as JPG |
+| Videos | MP4, MOV, MKV, AVI, WebM, WMV, 3GP, MTS, MPG, **animated GIF** | MP4 (H.264 + AAC); GIFs as GIF |
+| Audio | MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WMA, AMR | the same format (or M4A) |
+
+Only the first audio track of a video is kept, and subtitle tracks are removed (they may contain
+names). When that happens, Ombra says so in the review and when it finishes.
 
 ## Review before saving
 
@@ -120,7 +133,9 @@ Two pieces are shipped next to it: **ffmpeg**, to read and write video and audio
    interpolation, and a few extra frames are covered at the start and end. *Better to cover too
    much than too little.*
 2. The video is read again at full resolution, whatever was decided in the review is covered and
-   it is saved as MP4 (H.264 + AAC).
+   it is saved as MP4 (H.264 + AAC). If there is a graphics card that can compress video (NVIDIA
+   NVENC, Intel Quick Sync or AMD AMF), it is used; if it fails, the processor takes over without
+   losing anything.
 
 Pixelation uses only a few blocks per face, so it cannot be reconstructed; blurring also starts
 from a pixelation for the same reason.
