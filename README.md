@@ -4,9 +4,11 @@
 
 <h1 align="center">Ombra</h1>
 
-<p align="center">
-  <b>English</b> · <a href="README.es.md">Castellano</a> · <a href="README.ca.md">Català</a>
-</p>
+<div align="center">
+
+**English** · [Castellano](README.es.md) · [Català](README.ca.md)
+
+</div>
 
 <p align="center">
   <b>Ombra</b> anonymizes photos, videos and audio <b>automatically</b>: it pixelates faces (tracking them
