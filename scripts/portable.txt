@@ -1,0 +1,12 @@
+Ombra - versió portable / versión portable / portable version
+
+[CA] Obre Ombra.exe. El primer cop podràs triar l'idioma. La configuració es desa a la carpeta
+     Ombra-datos, aquí al costat: no queda res a l'ordinador. Necessita WebView2 (ve amb Windows 10 i 11).
+
+[ES] Abre Ombra.exe. La primera vez podrás elegir el idioma. Los ajustes se guardan en la carpeta
+     Ombra-datos, aquí al lado: no queda nada en el ordenador. Necesita WebView2 (viene con Windows 10 y 11).
+
+[EN] Open Ombra.exe. The first time you can choose the language. Settings are stored in the
+     Ombra-datos folder next to it: nothing is left on the computer. Requires WebView2 (included in Windows 10 and 11).
+
+No esborris aquest fitxer / No borres este archivo / Do not delete this file: activa el mode portable.

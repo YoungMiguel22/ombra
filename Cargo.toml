@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["motor", "src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+authors = ["Miguel Ortega"]
+rust-version = "1.82"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# en desarrollo, las dependencias (tract, image) compiladas con optimización:
+# si no, buscar caras es muy lento al probar
+[profile.dev.package."*"]
+opt-level = 2

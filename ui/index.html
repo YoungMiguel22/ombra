@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ombra</title>
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <!-- Primera vez: elegir idioma antes de nada -->
+    <div id="pantallaIdioma" class="pantalla-idioma" role="dialog" aria-modal="true" aria-labelledby="tituloIdioma" hidden>
+      <div class="pantalla-idioma-caja">
+        <svg class="logo grande" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="4" y="4" width="56" height="56" rx="16" class="logo-fondo" />
+          <g class="logo-pixeles">
+            <rect x="18" y="16" width="10" height="10" rx="2" />
+            <rect x="30" y="16" width="10" height="10" rx="2" opacity=".7" />
+            <rect x="18" y="28" width="10" height="10" rx="2" opacity=".55" />
+            <rect x="30" y="28" width="10" height="10" rx="2" />
+            <rect x="24" y="40" width="10" height="8" rx="2" opacity=".8" />
+          </g>
+          <path class="logo-onda" d="M44 22 q6 10 0 20" />
+          <path class="logo-onda" d="M48 18 q9 14 0 28" opacity=".6" />
+        </svg>
+        <h1 class="titulo-idioma">Ombra</h1>
+        <p id="tituloIdioma" class="multi">Tria l'idioma · Elige el idioma · Choose your language</p>
+        <div id="botonesIdioma" class="botones-idioma"></div>
+        <p class="multi sub" data-i18n="eligeIdiomaSub"></p>
+      </div>
+    </div>
+
+    <header class="cabecera">
+      <div class="marca">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="4" y="4" width="56" height="56" rx="16" class="logo-fondo" />
+          <g class="logo-pixeles">
+            <rect x="18" y="16" width="10" height="10" rx="2" />
+            <rect x="30" y="16" width="10" height="10" rx="2" opacity=".7" />
+            <rect x="18" y="28" width="10" height="10" rx="2" opacity=".55" />
+            <rect x="30" y="28" width="10" height="10" rx="2" />
+            <rect x="24" y="40" width="10" height="8" rx="2" opacity=".8" />
+          </g>
+          <path class="logo-onda" d="M44 22 q6 10 0 20" />
+          <path class="logo-onda" d="M48 18 q9 14 0 28" opacity=".6" />
+        </svg>
+        <div>
+          <h1>Ombra</h1>
+          <p class="lema" data-i18n="lema"></p>
+        </div>
+      </div>
+      <div class="cabecera-derecha">
+        <label class="sel-idioma">
+          <span class="visualmente-oculto" data-i18n="idioma"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>
+          <select id="selIdioma"></select>
+        </label>
+        <span class="version" id="version"></span>
+      </div>
+    </header>
+
+    <main>
+      <section id="zona" class="zona" tabindex="0" role="button" data-i18n-aria="zonaAria">
+        <div class="zona-icono" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="M24 31V11m0 0-8 8m8-8 8 8M10 30v5a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-5" /></svg>
+        </div>
+        <div class="zona-texto">
+          <p class="zona-titulo" data-i18n="zonaTitulo"></p>
+          <p class="zona-sub" data-i18n="zonaSub"></p>
+        </div>
+        <div class="zona-botones">
+          <button id="btnArchivos" class="btn primario" type="button" data-i18n="elegirArchivos"></button>
+          <button id="btnCarpeta" class="btn" type="button" data-i18n="elegirCarpeta"></button>
+        </div>
+      </section>
+
+      <section class="ajustes" data-i18n-aria="ajustes">
+        <div class="ajuste">
+          <span class="ajuste-titulo" id="lblCaras" data-i18n="caras"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblCaras" data-clave="efecto">
+            <button type="button" role="radio" data-valor="pixelar" data-i18n="efPixelar"></button>
+            <button type="button" role="radio" data-valor="desenfocar" data-i18n="efDesenfocar"></button>
+            <button type="button" role="radio" data-valor="negro" data-i18n="efNegro"></button>
+          </div>
+        </div>
+        <div class="ajuste">
+          <span class="ajuste-titulo" id="lblVoz" data-i18n="voz"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblVoz" data-clave="voz">
+            <button type="button" role="radio" data-valor="neutra" data-i18n="vozNeutra" data-i18n-title="vozNeutraT"></button>
+            <button type="button" role="radio" data-valor="grave" data-i18n="vozGrave" data-i18n-title="vozGraveT"></button>
+            <button type="button" role="radio" data-valor="aguda" data-i18n="vozAguda" data-i18n-title="vozAgudaT"></button>
+            <button type="button" role="radio" data-valor="robot" data-i18n="vozRobot" data-i18n-title="vozRobotT"></button>
+            <button type="button" role="radio" data-valor="ninguna" data-i18n="vozNinguna" data-i18n-title="vozNingunaT"></button>
+          </div>
+        </div>
+        <div class="ajuste">
+          <span class="ajuste-titulo" id="lblPrec" data-i18n="busqueda"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblPrec" data-clave="precision">
+            <button type="button" role="radio" data-valor="normal" data-i18n="precNormal" data-i18n-title="precNormalT"></button>
+            <button type="button" role="radio" data-valor="alta" data-i18n="precAlta" data-i18n-title="precAltaT"></button>
+          </div>
+        </div>
+        <div class="ajuste ajuste-salida">
+          <span class="ajuste-titulo" data-i18n="guardarEn"></span>
+          <div class="salida">
+            <span id="txtSalida" class="salida-ruta"></span>
+            <button id="btnSalida" class="btn pequeno" type="button" data-i18n="cambiar"></button>
+            <button id="btnSalidaOriginal" class="btn pequeno fantasma" type="button" data-i18n="juntoOriginal" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="lista-sec" data-i18n-aria="archivos">
+        <div class="lista-cabecera">
+          <h2><span data-i18n="archivos"></span> <span id="contador" class="contador"></span></h2>
+          <div class="lista-acciones">
+            <button id="btnCancelarTodo" class="btn pequeno fantasma" type="button" data-i18n="cancelarTodo" hidden></button>
+            <button id="btnLimpiar" class="btn pequeno fantasma" type="button" data-i18n="limpiar" hidden></button>
+          </div>
+        </div>
+        <ul id="lista" class="lista" aria-live="polite"></ul>
+        <p id="vacio" class="vacio" data-i18n-html="vacio"></p>
+      </section>
+    </main>
+
+    <div id="soltar" class="soltar" aria-hidden="true"><p data-i18n="soltar"></p></div>
+    <script src="i18n.js"></script>
+    <script src="app.js" defer></script>
+  </body>
+</html>

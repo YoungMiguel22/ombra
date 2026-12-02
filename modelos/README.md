@@ -1,0 +1,3 @@
+- **EN** — The face model (`face_detection_yunet_2023mar.onnx`) is downloaded here by `scripts/preparar.sh` / `scripts\preparar.ps1`.
+- **ES** — Aquí se descarga el modelo de caras (`face_detection_yunet_2023mar.onnx`) con `scripts/preparar.sh` / `scripts\preparar.ps1`.
+- **CA** — Aquí es baixa el model de cares (`face_detection_yunet_2023mar.onnx`) amb `scripts/preparar.sh` / `scripts\preparar.ps1`.

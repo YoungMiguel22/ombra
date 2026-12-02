@@ -1,0 +1,19 @@
+[package]
+name = "ombra"
+description = "Ombra: anonimiza fotos, vídeos y audios (tapa las caras y cambia la voz)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ombra-motor = { path = "../motor" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

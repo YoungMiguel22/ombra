@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Permisos de la ventana principal: eventos y arrastrar archivos. El resto lo hacen los comandos propios en Rust.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

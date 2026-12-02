@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ombra",
+  "version": "1.0.0",
+  "identifier": "io.github.ombra",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ombra",
+        "width": 1040,
+        "height": 760,
+        "minWidth": 760,
+        "minHeight": 560,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "deb",
+      "appimage"
+    ],
+    "category": "Video",
+    "shortDescription": "Anonymize faces and voices in photos, videos and audio",
+    "longDescription": "Automatically pixelates faces (tracking them in videos), changes voices and removes hidden metadata. Everything is processed locally. Available in Catalan, Spanish and English.",
+    "copyright": "Copyright © 2026 Miguel Ortega",
+    "publisher": "Miguel Ortega",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/ombra-ffmpeg"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Catalan",
+          "Spanish",
+          "English"
+        ],
+        "displayLanguageSelector": true,
+        "customLanguageFiles": {
+          "Catalan": "nsis/Catalan.nsh"
+        },
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    }
+  }
+}

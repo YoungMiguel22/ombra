@@ -1,0 +1,174 @@
+<p align="center">
+  <img src="build/icon.png" width="112" alt="Ombra icon">
+</p>
+
+<h1 align="center">Ombra</h1>
+
+<p align="center">
+  <b>English</b> · <a href="README.es.md">Castellano</a> · <a href="README.ca.md">Català</a>
+</p>
+
+<p align="center">
+  <b>Ombra</b> anonymizes photos, videos and audio <b>automatically</b>: it pixelates faces (tracking them
+  in videos) and changes voices so that nobody can be recognized.<br>
+  <b>Everything is processed on your computer</b>: nothing is uploaded to the internet.
+</p>
+
+<p align="center">
+  Built with <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows and Linux · portable and installable ·
+  in Catalan, Spanish and English
+</p>
+
+---
+
+## What it does
+
+- **Photos** → finds every face (small or distant ones too) and pixelates it.
+- **Videos** → finds faces in every frame **using all CPU cores**, **tracks** them as they move
+  and fills in the moments when the detector loses them (profile, briefly covered, motion blur).
+  It also **changes the voice**.
+- **Audio** (voice notes, interviews…) → changes the voice.
+- **Removes hidden data**: GPS location, phone model, date, author…
+- Drop files or whole folders and they are processed automatically, in a queue. The original is
+  never touched: the result is saved as `name_anonimo.ext`.
+
+| Setting | Options |
+|---|---|
+| Faces | Pixelate · Blur · Cover (black oval) |
+| Voice | Another person · Deep · High · Robot · Unchanged |
+| Face search | Fast · Thorough (small faces in large videos, slower) |
+| Save to | Next to the original · another folder |
+
+## Languages
+
+Ombra is available in **Catalan**, **Spanish** and **English**:
+
+- **Windows installer**: the first thing it asks is the language, and the app opens in that language.
+- **Portable versions and .deb**: the first time it opens, a screen asks you to choose the
+  language (it suggests the system one).
+- You can change it at any time with the selector at the top right.
+- The command-line tool uses `--idioma ca|es|en` (or the system language).
+
+## Downloads
+
+On the **[Releases](../../releases)** page:
+
+| System | Installable | Portable (installs nothing) |
+|---|---|---|
+| **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
+| **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
+
+- **Windows portable**: unzip it anywhere (a USB stick works too) and open `Ombra.exe`.
+  Settings are stored in `Ombra-datos`, next to it: it leaves no trace on the computer.
+  It uses WebView2, which comes with Windows 10 and 11.
+- **Linux AppImage**: `chmod +x Ombra-*.AppImage` and double-click it.
+- **Linux .deb**: `sudo apt install ./Ombra-*-Linux-Instalador.deb`
+
+## Why Rust and Tauri
+
+| | Ombra (Rust + Tauri) | A typical Electron app |
+|---|---|---|
+| Program size | ~10 MB | ~150 MB (ships a whole Chromium) |
+| Idle memory | ~40–80 MB | ~200–300 MB |
+| Processing | native code, all cores | JavaScript, one core |
+
+The interface uses the web engine that already comes with the system (WebView2 on Windows,
+WebKitGTK on Linux). The face detector runs with [tract](https://github.com/sonos/tract), pure-Rust
+ONNX: no DLLs are needed and the model is embedded in the executable. The only external piece is
+**ffmpeg**, shipped next to the program to read and write video and audio (it is the largest part
+of the download).
+
+## How it works
+
+**Faces.** [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
+(OpenCV Zoo), a small and accurate face detector. Videos are processed in two passes:
+
+1. The video is analysed (at most 1280 px, several frames at a time in parallel) and each face is
+   tracked from frame to frame. Gaps of up to ~1.5 s where it is not detected are filled by
+   interpolation, and a few extra frames are covered at the start and end. *Better to cover too
+   much than too little.*
+2. The video is read again at full resolution, faces are covered and it is saved as MP4
+   (H.264 + AAC).
+
+Pixelation uses only a few blocks per face, so it cannot be reconstructed; blurring also starts
+from a pixelation for the same reason.
+
+**Voice.** A voice is recognized by its **pitch** (how high or low it is) and its **timbre** (the
+formants, which depend on the shape of the throat and mouth). Ombra changes both
+**separately**: the pitch by stretching the audio with WSOLA and resampling it; the timbre by
+warping the spectral envelope (cepstrum) with a factor that also drifts slowly over time. So simply
+"undoing" a pitch shift is not enough to recover the voice. The duration does not change: the audio
+stays in sync with the video.
+
+> ⚠️ **Limits.** No detector finds 100 % of faces in every condition: check the result before
+> publishing it. The voice change alters *how it sounds*, not *what is said*: names or addresses
+> spoken aloud are still there.
+
+## Development
+
+You need [Rust](https://rustup.rs) and the Tauri CLI (`cargo install tauri-cli --version "^2"`).
+On Linux, also the [Tauri dependencies](https://tauri.app/start/prerequisites/)
+(`libwebkit2gtk-4.1-dev` and friends).
+
+```bash
+# 1. Download the face model and ffmpeg (they are not in the repository)
+bash scripts/preparar.sh                                        # Linux
+powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1   # Windows
+
+# 2. Test and run
+cargo test -p ombra-motor --release   # engine tests
+cargo tauri dev                           # opens the app
+cargo tauri build                         # builds the installer for your current system
+```
+
+Command-line tool, handy for whole folders or scripts:
+
+```bash
+cargo run --release --bin ombra-cli -- video.mp4 photos/ --voz grave --efecto desenfocar --salida anonymized/ --idioma en
+```
+
+### Layout
+
+The code is written in Spanish (identifiers and comments).
+
+```
+motor/                   Rust library with all the processing (no UI)
+  src/detector.rs        YuNet: 640x640 letterbox, tiles and decoding
+  src/modelo.rs          model loading with tract (embedded in the executable)
+  src/seguimiento.rs     face tracking and gap filling
+  src/imagen.rs          pixelate / blur / cover
+  src/voz.rs             voice anonymization (WSOLA, resampling, formants, FFT)
+  src/ffmpeg.rs          reading and writing video and audio with ffmpeg
+  src/foto.rs            photos (EXIF orientation, saving without metadata)
+  src/procesar.rs        photos, videos and audio end to end (parallel analysis)
+  src/tipos.rs           shared types and error messages in the 3 languages
+  src/bin/ombra-cli.rs  command-line tool
+  tests/                 tests
+src-tauri/               desktop app (Tauri 2): window, queue, settings
+  nsis/                  installer: Catalan strings and saving the chosen language
+ui/                      interface (HTML, CSS and dependency-free JavaScript)
+  i18n.js                interface strings in the 3 languages
+scripts/preparar.*       downloads the model and ffmpeg
+```
+
+### Adding or fixing a translation
+
+- Interface: `ui/i18n.js` (one block per language).
+- Error messages and dialogs: calls to `tr(idioma, "català", "castellano", "English")` in
+  `motor/src/tipos.rs` and `src-tauri/src/main.rs`.
+- Windows installer: `src-tauri/nsis/Catalan.nsh` (Spanish and English come with Tauri).
+
+## Publishing a release
+
+Builds are made by GitHub Actions (`.github/workflows/compilar.yml`) on Windows and Linux.
+
+1. Change the version in `Cargo.toml` (`[workspace.package]`) and in `src-tauri/tauri.conf.json`.
+2. `git commit -am "Version 1.1.0"`
+3. `git tag v1.1.0 && git push && git push --tags`
+
+A few minutes later the 4 downloadable files appear under **Releases**.
+
+## License
+
+[MIT](LICENSE). Third-party components have their own licenses: see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

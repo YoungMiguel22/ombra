@@ -1,0 +1,283 @@
+//! Tipos compartidos por todo el motor.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// Imagen RGB de 8 bits, píxeles seguidos fila a fila.
+#[derive(Clone)]
+pub struct Imagen {
+    pub data: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Caja [x1, y1, x2, y2] en píxeles.
+pub type Caja = [f32; 4];
+
+#[derive(Clone, Copy, Debug)]
+pub struct Cara {
+    pub caja: Caja,
+    pub puntuacion: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Efecto {
+    Pixelar,
+    Desenfocar,
+    Negro,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetVoz {
+    Neutra,
+    Grave,
+    Aguda,
+    Robot,
+    Ninguna,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precision {
+    Normal,
+    Alta,
+}
+
+impl Efecto {
+    pub fn desde(s: &str) -> Option<Self> {
+        Some(match s {
+            "pixelar" => Self::Pixelar,
+            "desenfocar" => Self::Desenfocar,
+            "negro" => Self::Negro,
+            _ => return None,
+        })
+    }
+}
+
+impl PresetVoz {
+    pub fn desde(s: &str) -> Option<Self> {
+        Some(match s {
+            "neutra" => Self::Neutra,
+            "grave" => Self::Grave,
+            "aguda" => Self::Aguda,
+            "robot" => Self::Robot,
+            "ninguna" => Self::Ninguna,
+            _ => return None,
+        })
+    }
+}
+
+impl Precision {
+    pub fn desde(s: &str) -> Option<Self> {
+        Some(match s {
+            "normal" => Self::Normal,
+            "alta" => Self::Alta,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Opciones {
+    pub efecto: Efecto,
+    pub voz: PresetVoz,
+    pub precision: Precision,
+    /// `None` = guardar junto al original
+    pub carpeta_salida: Option<PathBuf>,
+    /// 0..1: más bajo encuentra más caras (y algún falso positivo)
+    pub confianza: f32,
+}
+
+impl Default for Opciones {
+    fn default() -> Self {
+        Self {
+            efecto: Efecto::Pixelar,
+            voz: PresetVoz::Neutra,
+            precision: Precision::Normal,
+            carpeta_salida: None,
+            confianza: 0.45,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fase {
+    Analizando,
+    Voz,
+    Guardando,
+    Listo,
+    Error,
+    Cancelado,
+}
+
+impl Fase {
+    pub fn como_texto(self) -> &'static str {
+        match self {
+            Fase::Analizando => "analizando",
+            Fase::Voz => "voz",
+            Fase::Guardando => "guardando",
+            Fase::Listo => "listo",
+            Fase::Error => "error",
+            Fase::Cancelado => "cancelado",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Progreso {
+    pub fase: Fase,
+    /// 0..1 dentro de la fase actual
+    pub avance: f32,
+    pub caras: Option<usize>,
+    pub salida: Option<PathBuf>,
+    pub mensaje: Option<String>,
+}
+
+impl Progreso {
+    pub fn nuevo(fase: Fase, avance: f32) -> Self {
+        Self { fase, avance, caras: None, salida: None, mensaje: None }
+    }
+    pub fn con_caras(mut self, n: usize) -> Self {
+        self.caras = Some(n);
+        self
+    }
+}
+
+/// Idiomas de la aplicación: "ca" (català), "es" (castellano), "en" (English).
+pub fn idioma_valido(s: &str) -> &'static str {
+    match s.get(..2).unwrap_or("").to_ascii_lowercase().as_str() {
+        "ca" => "ca",
+        "es" => "es",
+        _ => "en",
+    }
+}
+
+/// Elige el texto en el idioma pedido (ca / es / en).
+pub fn tr(idioma: &str, ca: &'static str, es: &'static str, en: &'static str) -> &'static str {
+    match idioma_valido(idioma) {
+        "ca" => ca,
+        "es" => es,
+        _ => en,
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Cancelado,
+    /// no se encuentra o no arranca ffmpeg
+    SinFfmpeg(String),
+    /// tipo de archivo que no se sabe procesar
+    Formato,
+    /// el archivo no se puede abrir o leer (dañado, formato raro...)
+    Abrir(String),
+    /// no se pudo escribir el resultado
+    Guardar(String),
+    /// el modelo de caras no carga o falla
+    Modelo(String),
+    Otro(String),
+}
+
+impl Error {
+    /// Mensaje para la persona usuaria, en su idioma, con el detalle técnico al final.
+    pub fn mensaje(&self, idioma: &str) -> String {
+        let (base, detalle) = match self {
+            Error::Cancelado => (tr(idioma, "Cancel·lat", "Cancelado", "Cancelled"), None),
+            Error::SinFfmpeg(d) => (
+                tr(
+                    idioma,
+                    "No s'ha trobat ffmpeg (hauria d'estar al costat del programa)",
+                    "No se encuentra ffmpeg (debería estar junto al programa)",
+                    "ffmpeg was not found (it should be next to the program)",
+                ),
+                Some(d),
+            ),
+            Error::Formato => (tr(idioma, "Format no compatible", "Formato no compatible", "Unsupported format"), None),
+            Error::Abrir(d) => (
+                tr(
+                    idioma,
+                    "No s'ha pogut obrir el fitxer (potser està malmès)",
+                    "No se pudo abrir el archivo (quizá está dañado)",
+                    "The file could not be opened (it may be damaged)",
+                ),
+                Some(d),
+            ),
+            Error::Guardar(d) => (
+                tr(
+                    idioma,
+                    "No s'ha pogut desar el resultat",
+                    "No se pudo guardar el resultado",
+                    "The result could not be saved",
+                ),
+                Some(d),
+            ),
+            Error::Modelo(d) => (
+                tr(idioma, "Error del detector de cares", "Error del detector de caras", "Face detector error"),
+                Some(d),
+            ),
+            Error::Otro(d) => (tr(idioma, "Error", "Error", "Error"), Some(d)),
+        };
+        match detalle {
+            Some(d) if !d.trim().is_empty() => format!("{base}: {}", d.trim()),
+            _ => base.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.mensaje("es"))
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Otro(e.to_string())
+    }
+}
+
+impl From<String> for Error {
+    fn from(e: String) -> Self {
+        Error::Otro(e)
+    }
+}
+
+impl From<&str> for Error {
+    fn from(e: &str) -> Self {
+        Error::Otro(e.to_string())
+    }
+}
+
+pub type Resultado<T> = Result<T, Error>;
+
+/// Algo que encuentra caras. Tiene que poder usarse desde varios hilos.
+pub trait Detector: Send + Sync {
+    fn detectar(&self, img: &Imagen, alta: bool) -> Resultado<Vec<Cara>>;
+}
+
+/// Permite cancelar un trabajo desde otro hilo.
+#[derive(Clone, Default)]
+pub struct Control {
+    cancelado: Arc<AtomicBool>,
+}
+
+impl Control {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancelar(&self) {
+        self.cancelado.store(true, Ordering::SeqCst);
+    }
+    pub fn esta_cancelado(&self) -> bool {
+        self.cancelado.load(Ordering::SeqCst)
+    }
+    pub fn comprobar(&self) -> Resultado<()> {
+        if self.esta_cancelado() {
+            Err(Error::Cancelado)
+        } else {
+            Ok(())
+        }
+    }
+}

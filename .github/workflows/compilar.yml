@@ -1,0 +1,94 @@
+name: Compilar
+
+# - En cada push y pull request: prueba y compila en Windows y Linux.
+# - Al subir una etiqueta vX.Y.Z (git tag v1.0.0 && git push --tags) además
+#   publica una "Release" con los 4 archivos descargables.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            triple: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04 # glibc antigua: el AppImage y el .deb funcionan en más distribuciones
+            triple: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias de Linux (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Descargar modelo de caras y ffmpeg
+        shell: bash
+        run: bash scripts/preparar.sh ${{ matrix.triple }}
+
+      - name: Pruebas del motor
+        shell: bash
+        run: |
+          EXT=""; [ "${{ runner.os }}" = "Windows" ] && EXT=".exe"
+          export OMBRA_FFMPEG="$PWD/src-tauri/binaries/ombra-ffmpeg-${{ matrix.triple }}$EXT"
+          cargo test -p ombra-motor --release
+
+      - name: Instalar Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Compilar la aplicación
+        run: cargo tauri build
+
+      - name: Preparar descargas
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          mkdir -p descargas
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp target/release/bundle/nsis/*-setup.exe "descargas/Ombra-$VERSION-Windows-Instalador.exe"
+            mkdir -p portable/Ombra
+            cp target/release/ombra.exe portable/Ombra/Ombra.exe
+            cp target/release/ombra-ffmpeg.exe portable/Ombra/
+            cp scripts/portable.txt portable/Ombra/portable.txt
+            (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)
+          else
+            cp target/release/bundle/appimage/*.AppImage "descargas/Ombra-$VERSION-Linux-Portable.AppImage"
+            cp target/release/bundle/deb/*.deb "descargas/Ombra-$VERSION-Linux-Instalador.deb"
+          fi
+          ls -la descargas
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ombra-${{ matrix.triple }}
+          path: descargas/*
+          if-no-files-found: error
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: compilar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: descargas
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: descargas/*
+          generate_release_notes: true
