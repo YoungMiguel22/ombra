@@ -3,7 +3,8 @@
 //! La interfaz (carpeta `ui/`) solo muestra y pide cosas; todo el trabajo lo
 //! hace el motor en Rust, en un hilo aparte que procesa la cola de archivos.
 //!
-//! Cada archivo pasa por dos tareas: analizar (buscar las caras) y guardar.
+//! Cada archivo pasa por dos tareas: analizar (buscar caras y texto, y
+//! transcribir la voz) y guardar.
 //! Con la revisión activada, entre una y otra el archivo espera a que la
 //! persona decida en la pantalla de revisión qué se tapa.
 
@@ -13,10 +14,12 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
-use ombra_motor::imagen::{a_jpeg, bloques_para, encoger, escalar, tapar};
+use ombra_motor::imagen::{a_jpeg, encoger, escalar, tapar_zona};
+use ombra_motor::transcripcion::{buscar_modelo, Whisper, NOMBRE_MODELO};
 use ombra_motor::{
-    analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Control, Detector,
-    Efecto, Error, Fase, Imagen, Opciones, Plan, Precision, PresetVoz, Progreso, Tipo, ZonaManual,
+    analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Clase, Control,
+    Detector, Detectores, Efecto, Error, Fase, Imagen, Opciones, Pitido, Plan, Precision, PresetVoz, Progreso, Tipo,
+    Transcriptor, ZonaManual,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -38,6 +41,10 @@ struct Ajustes {
     idioma: Option<String>,
     /// revisar qué se tapa antes de guardar cada foto o vídeo
     revisar: bool,
+    /// tapar también el texto (matrículas, carteles, documentos...)
+    texto: bool,
+    /// datos personales dichos en voz alta: "pitido", "silencio" o "ninguno"
+    pitido: String,
 }
 
 impl Default for Ajustes {
@@ -50,6 +57,8 @@ impl Default for Ajustes {
             confianza: 0.45,
             idioma: None,
             revisar: true,
+            texto: true,
+            pitido: "pitido".into(),
         }
     }
 }
@@ -62,6 +71,8 @@ impl Ajustes {
             precision: Precision::desde(&self.precision).unwrap_or(Precision::Normal),
             carpeta_salida: self.carpeta_salida.as_ref().map(PathBuf::from),
             confianza: self.confianza.clamp(0.2, 0.9),
+            texto: self.texto,
+            pitido: Pitido::desde(&self.pitido).unwrap_or(Pitido::Pitido),
         }
     }
 }
@@ -181,6 +192,7 @@ struct EventoProgreso {
     fase: &'static str,
     avance: f32,
     caras: Option<usize>,
+    palabras: Option<usize>,
     salida: Option<String>,
     mensaje: Option<String>,
 }
@@ -202,15 +214,57 @@ fn emitir(app: &AppHandle, id: &str, p: &Progreso) {
             fase: p.fase.como_texto(),
             avance: p.avance,
             caras: p.caras,
+            palabras: p.palabras,
             salida: p.salida.as_ref().map(|s| s.to_string_lossy().into_owned()),
             mensaje: p.mensaje.clone(),
         },
     );
 }
 
+/// Modelo de Whisper: entre los recursos de la aplicación instalada o, si no,
+/// junto al programa (versión portable) o en `modelos/` (al desarrollar).
+fn modelo_whisper(app: &AppHandle) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(|d| d.join(NOMBRE_MODELO)).filter(|p| p.is_file()).or_else(buscar_modelo)
+}
+
+/// Los modelos se cargan la primera vez que hacen falta y se reutilizan.
+#[derive(Default)]
+struct Modelos {
+    /// (confianza con la que se creó, detector)
+    caras: Option<(f32, Box<dyn Detector>)>,
+    texto: Option<Box<dyn Detector>>,
+    /// `Some(None)` = se buscó y no está
+    whisper: Option<Option<Whisper>>,
+}
+
+impl Modelos {
+    fn preparar(&mut self, app: &AppHandle, ruta: &Path, op: &Opciones) -> Result<Detectores<'_>, Error> {
+        let tipo = tipo_de(ruta);
+        if tipo != Some(Tipo::Audio) {
+            if self.caras.as_ref().is_none_or(|(u, _)| *u != op.confianza) {
+                self.caras = Some((op.confianza, Box::new(modelo::crear_yunet(op.confianza)?)));
+            }
+            if op.texto && self.texto.is_none() {
+                self.texto = Some(Box::new(modelo::crear_texto()?));
+            }
+        }
+        if tipo != Some(Tipo::Imagen) && op.pitido != Pitido::Ninguno && self.whisper.is_none() {
+            self.whisper = Some(match modelo_whisper(app) {
+                Some(m) => Some(Whisper::cargar(&m)?),
+                None => None,
+            });
+        }
+        Ok(Detectores {
+            caras: self.caras.as_ref().map(|(_, d)| &**d),
+            texto: self.texto.as_deref(),
+            voz: self.whisper.as_ref().and_then(|w| w.as_ref()).map(|w| w as &dyn Transcriptor),
+        })
+    }
+}
+
 /// Hilo que procesa la cola de uno en uno (el motor ya usa todos los núcleos).
 fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
-    let mut detector: Option<(f32, Box<dyn Detector>)> = None;
+    let mut modelos = Modelos::default();
     loop {
         let trabajo = {
             let mut p = cola.pendientes.lock().unwrap();
@@ -228,18 +282,14 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
             control.comprobar()?;
             match tarea {
                 Tarea::Analizar { revisar } => {
-                    let necesita_caras = tipo_de(&ruta) != Some(Tipo::Audio);
-                    if necesita_caras && detector.as_ref().is_none_or(|(u, _)| *u != opciones.confianza) {
-                        let nuevo: Box<dyn Detector> = Box::new(modelo::crear_yunet(opciones.confianza)?);
-                        detector = Some((opciones.confianza, nuevo));
-                    }
-                    let det: Option<&dyn Detector> =
-                        if necesita_caras { detector.as_ref().map(|(_, d)| &**d) } else { None };
-                    let mut a = analizar(&ruta, &opciones, det, &mut emitir_aqui, &control)?;
+                    let det = modelos.preparar(&app, &ruta, &opciones)?;
+                    let mut a = analizar(&ruta, &opciones, &det, &mut emitir_aqui, &control)?;
                     control.comprobar()?;
-                    if revisar && a.tipo != Tipo::Audio {
+                    // un audio solo se revisa si hay algo que decidir (lo que se dice)
+                    if revisar && (a.tipo != Tipo::Audio || !a.palabras.is_empty()) {
                         a.aligerar();
-                        let caras = a.caras.len();
+                        let encontrados = a.hallazgos.len();
+                        let sugeridas = a.palabras.iter().filter(|p| p.sugerida).count();
                         let estado = app.state::<Estado>();
                         // el control se quita antes: al guardar la revisión se crea otro
                         cola.controles.lock().unwrap().remove(&id);
@@ -248,7 +298,9 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                             .lock()
                             .unwrap()
                             .insert(id.clone(), EnRevision { ruta, opciones, analisis: Arc::new(a) });
-                        emitir_aqui(Progreso::nuevo(Fase::Revision, 1.0).con_caras(caras));
+                        emitir_aqui(
+                            Progreso::nuevo(Fase::Revision, 1.0).con_caras(encontrados).con_palabras(sugeridas),
+                        );
                         return Ok(true);
                     }
                     guardar(&ruta, &a, &Plan::default(), &opciones, &mut emitir_aqui, &control)?;
@@ -501,8 +553,10 @@ fn en_revision(app: &AppHandle, id: &str) -> Result<(PathBuf, Opciones, Arc<Anal
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CaraUi {
+struct HallazgoUi {
     id: u32,
+    /// "cara" o "texto"
+    clase: &'static str,
     miniatura: Option<String>,
     tramos: Vec<(usize, usize)>,
     primera: usize,
@@ -519,7 +573,20 @@ struct DatosRevision {
     fotogramas: usize,
     fps: f64,
     efecto: &'static str,
-    caras: Vec<CaraUi>,
+    hallazgos: Vec<HallazgoUi>,
+    palabras: Vec<PalabraUi>,
+    /// "pitido" o "silencio": cómo se tapan las palabras
+    pitido: &'static str,
+    idioma_voz: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PalabraUi {
+    texto: String,
+    desde: f64,
+    hasta: f64,
+    sugerida: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -528,6 +595,8 @@ struct PlanUi {
     visibles: Vec<u32>,
     manuales: Vec<ZonaUi>,
     efecto: Option<String>,
+    /// palabras (por posición) que se pitan; sin indicar, las sugeridas
+    pitar: Option<Vec<usize>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -554,6 +623,7 @@ impl PlanUi {
                 })
                 .collect(),
             efecto: self.efecto.as_deref().and_then(Efecto::desde),
+            pitar: self.pitar.clone(),
         }
     }
 }
@@ -561,7 +631,8 @@ impl PlanUi {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CajaUi {
-    cara: u32,
+    id: u32,
+    clase: &'static str,
     caja: [f32; 4],
     tapada: bool,
 }
@@ -580,18 +651,30 @@ async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, Str
     let (ruta, opciones, a) = en_revision(&app, &id)?;
     tauri::async_runtime::spawn_blocking(move || DatosRevision {
         id,
-        tipo: if a.tipo == Tipo::Video { "video" } else { "imagen" },
+        tipo: match a.tipo {
+            Tipo::Video => "video",
+            Tipo::Imagen => "imagen",
+            Tipo::Audio => "audio",
+        },
         nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         ancho: a.w,
         alto: a.h,
         fotogramas: a.fotogramas,
         fps: a.fps,
         efecto: efecto_texto(opciones.efecto),
-        caras: a
-            .caras
+        pitido: if opciones.pitido == Pitido::Silencio { "silencio" } else { "pitido" },
+        idioma_voz: a.idioma_voz.clone(),
+        palabras: a
+            .palabras
             .iter()
-            .map(|c| CaraUi {
+            .map(|p| PalabraUi { texto: p.texto.clone(), desde: p.desde, hasta: p.hasta, sugerida: p.sugerida })
+            .collect(),
+        hallazgos: a
+            .hallazgos
+            .iter()
+            .map(|c| HallazgoUi {
                 id: c.id,
+                clase: if c.clase == Clase::Texto { "texto" } else { "cara" },
                 miniatura: c.miniatura.as_ref().map(jpeg_url),
                 tramos: c.tramos(),
                 primera: c.primera(),
@@ -606,6 +689,9 @@ async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, Str
 #[tauri::command]
 async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanUi) -> Result<VistaUi, String> {
     let (ruta, opciones, a) = en_revision(&app, &id)?;
+    if a.tipo == Tipo::Audio {
+        return Err("un audio no tiene imagen".into());
+    }
     let idioma = idioma_actual(&app.state::<Estado>());
     tauri::async_runtime::spawn_blocking(move || {
         let f = fotograma.min(a.fotogramas.saturating_sub(1));
@@ -631,13 +717,18 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
         let efecto = plan.efecto.unwrap_or(opciones.efecto);
         let k = img.w as f32 / a.w.max(1) as f32;
         let mut tapada = img.clone();
-        for c in a.cajas_en(f, &plan) {
-            tapar(&mut tapada, escalar(c, k), efecto, bloques_para(c));
+        for (c, forma) in a.cajas_en(f, &plan) {
+            tapar_zona(&mut tapada, escalar(c, k), forma, efecto, k);
         }
         let cajas = a
-            .caras_en(f)
+            .hallazgos_en(f)
             .into_iter()
-            .map(|(cara, caja)| CajaUi { cara, caja, tapada: !plan.visibles.contains(&cara) })
+            .map(|(id, clase, caja)| CajaUi {
+                id,
+                clase: if clase == Clase::Texto { "texto" } else { "cara" },
+                caja,
+                tapada: !plan.visibles.contains(&id),
+            })
             .collect();
         Ok::<_, Error>(VistaUi { fotograma: f, original: jpeg_url(&img), tapada: jpeg_url(&tapada), cajas })
     })
@@ -745,6 +836,8 @@ mod pruebas {
         assert_eq!(p.efecto, Some(Efecto::Negro));
         // sin nada: se tapa todo con el efecto de los ajustes
         let p: PlanUi = serde_json::from_str("{}").unwrap();
-        assert!(p.plan().visibles.is_empty() && p.plan().efecto.is_none());
+        assert!(p.plan().visibles.is_empty() && p.plan().efecto.is_none() && p.plan().pitar.is_none());
+        let p: PlanUi = serde_json::from_str(r#"{"pitar":[0,4]}"#).unwrap();
+        assert_eq!(p.plan().pitar, Some(vec![0, 4]));
     }
 }

@@ -1,5 +1,5 @@
 //! Fotos: se abren aplicando la orientación EXIF del móvil, se buscan las
-//! caras, se tapan (las que diga el plan) y se guardan de nuevo. Al
+//! caras y el texto, se tapan (las que diga el plan) y se guardan de nuevo. Al
 //! recodificar no se copia ningún metadato (EXIF, GPS, modelo del móvil...).
 
 use std::collections::BTreeMap;
@@ -11,10 +11,10 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage};
 
 use crate::ffmpeg;
-use crate::imagen::{bloques_para, miniatura, tapar};
+use crate::imagen::{miniatura, tapar_zona};
 use crate::procesar::{ruta_salida, Avisador, Tipo, LADO_MINIATURA};
-use crate::revision::{Analisis, CaraHallada, Plan};
-use crate::tipos::{Control, Detector, Error, Fase, Imagen, Opciones, Progreso, Resultado};
+use crate::revision::{Analisis, Clase, Hallazgo, Plan};
+use crate::tipos::{Control, Detectores, Error, Fase, Imagen, Opciones, Progreso, Resultado};
 
 /// Abre la foto ya girada según la orientación EXIF del móvil.
 pub fn abrir(ruta: &Path) -> Resultado<Imagen> {
@@ -47,32 +47,51 @@ pub fn abrir(ruta: &Path) -> Resultado<Imagen> {
     }
 }
 
-/// Busca las caras de la foto (siempre a fondo: una foto se analiza una sola vez).
-pub fn analizar_foto(ruta: &Path, det: &dyn Detector, av: &mut Avisador, control: &Control) -> Resultado<Analisis> {
+/// Busca las caras (y el texto) de la foto. Siempre a fondo: una foto se
+/// analiza una sola vez.
+pub fn analizar_foto(
+    ruta: &Path,
+    op: &Opciones,
+    det: &Detectores,
+    av: &mut Avisador,
+    control: &Control,
+) -> Resultado<Analisis> {
     av.avisar(Progreso::nuevo(Fase::Analizando, 0.0));
     let img = abrir(ruta)?;
     control.comprobar()?;
-    let mut caras = det.detectar(&img, true)?;
+    let mut caras = det.caras.ok_or("falta el detector de caras")?.detectar(&img, true)?;
+    control.comprobar()?;
+    av.avisar(Progreso::nuevo(Fase::Analizando, 0.5).con_caras(caras.len()));
+    let mut textos = match det.texto {
+        Some(t) if op.texto => t.detectar(&img, true)?,
+        _ => Vec::new(),
+    };
     control.comprobar()?;
     // de izquierda a derecha, como se leen
     caras.sort_by(|a, b| a.caja[0].total_cmp(&b.caja[0]));
-    let caras = caras
+    textos.sort_by(|a, b| a.caja[1].total_cmp(&b.caja[1]).then(a.caja[0].total_cmp(&b.caja[0])));
+    let hallazgos = caras
         .iter()
+        .map(|c| (Clase::Cara, c))
+        .chain(textos.iter().map(|t| (Clase::Texto, t)))
         .enumerate()
-        .map(|(i, c)| CaraHallada {
+        .map(|(i, (clase, c))| Hallazgo {
             id: i as u32 + 1,
+            clase,
             cajas: BTreeMap::from([(0, c.caja)]),
             miniatura: miniatura(&img, c.caja, LADO_MINIATURA),
         })
         .collect::<Vec<_>>();
-    av.avisar(Progreso::nuevo(Fase::Analizando, 0.99).con_caras(caras.len()));
+    av.avisar(Progreso::nuevo(Fase::Analizando, 0.99).con_caras(hallazgos.len()));
     Ok(Analisis {
         tipo: Tipo::Imagen,
         w: img.w,
         h: img.h,
         fotogramas: 1,
         fps: 0.0,
-        caras,
+        hallazgos,
+        palabras: Vec::new(),
+        idioma_voz: None,
         fps_texto: String::new(),
         audio: false,
         imagen: Some(img),
@@ -95,8 +114,8 @@ pub fn guardar_foto(
         None => abrir(ruta)?,
     };
     control.comprobar()?;
-    for c in a.cajas_en(0, plan) {
-        tapar(&mut img, c, op.efecto, bloques_para(c));
+    for (c, forma) in a.cajas_en(0, plan) {
+        tapar_zona(&mut img, c, forma, op.efecto, 1.0);
     }
 
     let ext = ruta.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();

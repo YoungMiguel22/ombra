@@ -1,16 +1,28 @@
-# Windows: descarga el modelo de caras y ffmpeg (lo que no va en el repositorio).
+# Windows: descarga los modelos y ffmpeg (lo que no va en el repositorio).
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path $PSScriptRoot -Parent
 Set-Location $raiz
 New-Item -ItemType Directory -Force modelos, src-tauri\binaries | Out-Null
 
-$modelo = "modelos\face_detection_yunet_2023mar.onnx"
-if (-not (Test-Path $modelo) -or (Get-Item $modelo).Length -lt 100000) {
-  Write-Host "Descargando modelo de caras..."
-  $zoo = "opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
-  try { Invoke-WebRequest "https://media.githubusercontent.com/media/$zoo" -OutFile $modelo }
-  catch { Invoke-WebRequest ("https://github.com/" + $zoo.Replace("/main/", "/raw/main/")) -OutFile $modelo }
+# descarga un modelo de OpenCV Zoo
+function Descargar-Modelo($carpeta, $archivo) {
+  $destino = "modelos\$archivo"
+  if (-not (Test-Path $destino) -or (Get-Item $destino).Length -lt 100000) {
+    Write-Host "Descargando $archivo..."
+    $zoo = "opencv/opencv_zoo/main/models/$carpeta/$archivo"
+    try { Invoke-WebRequest "https://media.githubusercontent.com/media/$zoo" -OutFile $destino }
+    catch { Invoke-WebRequest ("https://github.com/" + $zoo.Replace("/main/", "/raw/main/")) -OutFile $destino }
+  }
+}
+Descargar-Modelo "face_detection_yunet" "face_detection_yunet_2023mar.onnx"
+Descargar-Modelo "text_detection_ppocr" "text_detection_en_ppocrv3_2023may.onnx"
+
+# modelo de voz Whisper "base" cuantizado (whisper.cpp, MIT)
+$whisper = "modelos\ggml-base-q8_0.bin"
+if (-not (Test-Path $whisper) -or (Get-Item $whisper).Length -lt 50000000) {
+  Write-Host "Descargando modelo de voz (Whisper, ~80 MB)..."
+  Invoke-WebRequest "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin" -OutFile $whisper
 }
 
 $triple = "x86_64-pc-windows-msvc"
@@ -26,4 +38,4 @@ if (-not (Test-Path $destino)) {
   Copy-Item $bin.FullName $destino
   Remove-Item $tmp -Recurse -Force
 }
-Write-Host "Listo: $modelo y $destino"
+Write-Host "Listo: modelos\ y $destino"

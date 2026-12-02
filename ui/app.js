@@ -98,6 +98,8 @@ function textoEstado(e) {
       return t("enCola");
     case "analizando":
       return t(e.datos.tipo === "video" ? "buscandoSeguir" : "buscando", { pct }) + caras;
+    case "transcribiendo":
+      return t("transcribiendo", { pct });
     case "voz":
       return t("cambiandoVoz", { pct });
     case "guardando":
@@ -107,11 +109,16 @@ function textoEstado(e) {
       if (e.datos.tipo !== "audio")
         partes.push(e.caras ? `${e.caras} ${e.caras === 1 ? t("caraTapada") : t("carasTapadas")}` : t("sinCaras"));
       if (e.datos.tipo !== "imagen" && e.voz !== "ninguna") partes.push(t("vozCambiada"));
+      if (e.palabras) partes.push(e.palabras === 1 ? t("palabraPitada") : t("palabrasPitadas", { n: e.palabras }));
       return [t("listo"), ...partes].join(" · ");
     }
     case "revision": {
+      const partes = [];
       const n = e.caras ?? 0;
-      return t("paraRevisar", { caras: n === 1 ? t("caraEncontrada") : t("carasEncontradas", { n }) });
+      const p = e.palabras ?? 0;
+      if (n) partes.push(n === 1 ? t("encontrado1") : t("encontradosN", { n }));
+      if (p) partes.push(p === 1 ? t("palabra1") : t("palabrasN", { n: p }));
+      return t("paraRevisar", { caras: partes.join(" · ") || t("nadaEncontrado") });
     }
     case "cancelado":
       return t("cancelado");
@@ -151,14 +158,19 @@ function boton(texto, clase, accion) {
   return b;
 }
 
-/** Avance total del archivo (en un vídeo las fases pesan distinto). */
+/** Avance total del archivo: cada fase pesa distinto según el tipo. */
+const PESOS = {
+  video: { analizando: 0.45, transcribiendo: 0.1, voz: 0.1, guardando: 0.35 },
+  audio: { transcribiendo: 0.45, voz: 0.45, guardando: 0.1 },
+  imagen: { analizando: 0.5, guardando: 0.5 },
+};
 function pesoFase(e) {
   if (e.fase === "listo") return 1;
-  if (e.datos.tipo === "video") {
-    const [a, v] = e.voz !== "ninguna" ? [0.55, 0.1] : [0.6, 0];
-    if (e.fase === "analizando") return e.avance * a;
-    if (e.fase === "voz") return a + e.avance * v;
-    if (e.fase === "guardando") return a + v + e.avance * (1 - a - v);
+  const pesos = PESOS[e.datos.tipo] ?? {};
+  let antes = 0;
+  for (const [fase, peso] of Object.entries(pesos)) {
+    if (fase === e.fase) return antes + e.avance * peso;
+    antes += peso;
   }
   return e.avance;
 }
@@ -277,6 +289,8 @@ const rev = {
   visibles: new Set(),
   manuales: [],
   efecto: null,
+  /** posiciones de las palabras que se tapan */
+  pitar: new Set(),
   f: 0,
   ver: "comparar",
   cajas: [],
@@ -284,6 +298,8 @@ const rev = {
   espera: null,
   resaltada: null,
   autoAbrir: true,
+  /** pidiendo los datos de una revisión (para no abrir dos a la vez) */
+  abriendo: false,
   foco: null,
 };
 
@@ -292,6 +308,7 @@ function planActual() {
     visibles: [...rev.visibles],
     manuales: rev.manuales.map(({ caja, desde, hasta }) => ({ caja, desde, hasta })),
     efecto: rev.efecto,
+    pitar: [...rev.pitar].sort((a, b) => a - b),
   };
 }
 
@@ -316,17 +333,31 @@ function reloj(seg) {
 const segundoDe = (f) => (rev.datos?.fps ? f / rev.datos.fps : 0);
 const esVideo = () => rev.datos?.tipo === "video";
 const ultimo = () => Math.max(0, (rev.datos?.fotogramas ?? 1) - 1);
-const numeroCara = (id) => rev.datos.caras.findIndex((c) => c.id === id) + 1;
+const esAudio = () => rev.datos?.tipo === "audio";
+const deClase = (clase) => rev.datos.hallazgos.filter((h) => h.clase === clase);
+/** "Cara 2", "Texto 1"... (numerados por separado) */
+function nombreDe(id) {
+  const h = rev.datos.hallazgos.find((x) => x.id === id);
+  const n = deClase(h?.clase ?? "cara").findIndex((x) => x.id === id) + 1;
+  return h?.clase === "texto" ? t("textoN", { n }) : t("caraN", { n });
+}
+const etiquetaDe = (id, clase) => {
+  const n = deClase(clase).findIndex((x) => x.id === id) + 1;
+  return clase === "texto" ? `T${n}` : String(n);
+};
 
 async function abrirRevision(id) {
   const e = items.get(id);
   if (!e || e.fase !== "revision") return;
   let datos;
+  rev.abriendo = true;
   try {
     datos = await api.datosRevision(id);
   } catch (err) {
     avisar(String(err));
     return;
+  } finally {
+    rev.abriendo = false;
   }
   if (!rev.id) rev.foco = document.activeElement;
   Object.assign(rev, {
@@ -335,13 +366,18 @@ async function abrirRevision(id) {
     visibles: new Set(),
     manuales: [],
     efecto: datos.efecto,
-    f: datos.caras[0]?.primera ?? 0,
+    pitar: new Set(datos.palabras.flatMap((p, i) => (p.sugerida ? [i] : []))),
+    f: datos.hallazgos[0]?.primera ?? 0,
     cajas: [],
     resaltada: null,
   });
   $("revNombre").textContent = datos.nombre;
   $("revNombre").title = e.datos.ruta;
   $("revTiempo").hidden = !esVideo();
+  $("revision").dataset.tipo = datos.tipo;
+  // en un audio, lo que se dice ocupa el centro; si no, va en el lateral, tras los textos
+  if (esAudio()) $("revEscenario").parentElement.append($("revBloqueVoz"));
+  else $("revBloqueTextos").after($("revBloqueVoz"));
   $("revFotograma").max = ultimo();
   $("revOriginal").removeAttribute("src");
   $("revTapada").removeAttribute("src");
@@ -349,7 +385,7 @@ async function abrirRevision(id) {
   document.body.classList.add("con-revision");
   encajar();
   pintarRevisionCompleta();
-  pedirFotograma(true);
+  if (!esAudio()) pedirFotograma(true);
   $("revGuardar").focus();
 }
 
@@ -447,6 +483,7 @@ function pintarTiempo() {
   $("revFotograma").value = rev.f;
   $("revReloj").textContent = `${reloj(segundoDe(rev.f))} / ${reloj(segundoDe(ultimo() + 1))}`;
   document.querySelectorAll(".rev-cursor").forEach((c) => (c.style.left = `${(rev.f / Math.max(1, ultimo())) * 100}%`));
+  marcarPalabraActual();
 }
 
 /** Porcentaje (0..100) de un valor en píxeles del original. */
@@ -476,14 +513,15 @@ function pintarCapa() {
   for (const c of rev.cajas) {
     const b = document.createElement("button");
     b.type = "button";
-    const visible = rev.visibles.has(c.cara);
-    b.className = "rev-caja" + (visible ? " visible" : "") + (rev.resaltada === c.cara ? " resaltada" : "");
-    const nombre = t("caraN", { n: numeroCara(c.cara) });
+    const visible = rev.visibles.has(c.id);
+    b.className =
+      `rev-caja ${c.clase}` + (visible ? " visible" : "") + (rev.resaltada === c.id ? " resaltada" : "");
+    const nombre = nombreDe(c.id);
     b.setAttribute("aria-label", t("revCaraAria", { nombre, estado: visible ? t("aLaVista") : t("tapada") }));
     b.title = nombre;
-    b.innerHTML = `<span class="rev-caja-num">${numeroCara(c.cara)}</span>`;
+    b.innerHTML = `<span class="rev-caja-num">${etiquetaDe(c.id, c.clase)}</span>`;
     situar(b, c.caja);
-    b.addEventListener("click", () => alternarCara(c.cara));
+    b.addEventListener("click", () => alternarCara(c.id));
     b.addEventListener("pointerdown", (e) => e.stopPropagation());
     capa.append(b);
   }
@@ -575,21 +613,27 @@ function lineaTiempo(tramos, clase) {
 
 function pintarCaras() {
   if (!rev.datos) return;
-  const lista = $("revListaCaras");
+  pintarLista("cara", $("revListaCaras"), $("revTodas"), $("revSinCaras"));
+  pintarLista("texto", $("revListaTextos"), $("revTodosTextos"), $("revSinTextos"));
+  pintarMarcas();
+  pintarTiempo();
+}
+
+/** Lista de caras o de textos, cada uno con su interruptor. */
+function pintarLista(clase, lista, todas, vacio) {
   lista.replaceChildren();
-  const { caras } = rev.datos;
-  $("revSinCaras").hidden = caras.length > 0;
-  $("revTodas").hidden = caras.length < 2;
-  const todasTapadas = rev.visibles.size === 0;
-  $("revTodas").textContent = todasTapadas ? t("destaparTodas") : t("taparTodas");
-  caras.forEach((c, i) => {
+  const hallados = deClase(clase);
+  vacio.hidden = hallados.length > 0;
+  todas.hidden = hallados.length < 2;
+  todas.textContent = hallados.some((h) => rev.visibles.has(h.id)) ? t("taparTodas") : t("destaparTodas");
+  for (const c of hallados) {
     const visible = rev.visibles.has(c.id);
     const li = document.createElement("li");
-    li.className = "rev-cara" + (visible ? " visible" : "");
+    li.className = `rev-cara ${clase}` + (visible ? " visible" : "");
     const ir = document.createElement("button");
     ir.type = "button";
     ir.className = "rev-mini";
-    ir.title = esVideo() ? t("irACara") : t("caraN", { n: i + 1 });
+    ir.title = esVideo() ? t("irACara") : nombreDe(c.id);
     ir.setAttribute("aria-label", ir.title);
     if (c.miniatura) {
       const img = document.createElement("img");
@@ -602,7 +646,7 @@ function pintarCaras() {
     texto.className = "rev-cara-texto";
     const nombre = document.createElement("div");
     nombre.className = "rev-cara-nombre";
-    nombre.textContent = t("caraN", { n: i + 1 });
+    nombre.textContent = nombreDe(c.id);
     texto.append(nombre);
     if (esVideo()) {
       const cuando = document.createElement("div");
@@ -614,7 +658,10 @@ function pintarCaras() {
     sw.type = "button";
     sw.className = "rev-interruptor";
     sw.setAttribute("aria-pressed", String(!visible));
-    sw.setAttribute("aria-label", t("revCaraAria", { nombre: nombre.textContent, estado: visible ? t("aLaVista") : t("tapada") }));
+    sw.setAttribute(
+      "aria-label",
+      t("revCaraAria", { nombre: nombre.textContent, estado: visible ? t("aLaVista") : t("tapada") }),
+    );
     sw.innerHTML = "<span></span>";
     sw.append(document.createTextNode(visible ? t("aLaVista") : t("tapada")));
     sw.addEventListener("click", () => alternarCara(c.id));
@@ -622,9 +669,53 @@ function pintarCaras() {
     li.addEventListener("mouseenter", () => resaltar(c.id));
     li.addEventListener("mouseleave", () => resaltar(null));
     lista.append(li);
+  }
+}
+
+/** Tapar todas las de una clase, o dejarlas todas a la vista. */
+function alternarTodas(clase) {
+  const hallados = deClase(clase);
+  const alguna = hallados.some((h) => rev.visibles.has(h.id));
+  for (const h of hallados) alguna ? rev.visibles.delete(h.id) : rev.visibles.add(h.id);
+  pintarCaras();
+  pintarResumenRevision();
+  pedirFotograma(true);
+}
+
+/** Lo que se dice, palabra a palabra: cada una se puede tapar o no. */
+function pintarTranscripcion() {
+  const { palabras } = rev.datos;
+  const bloque = $("revBloqueVoz");
+  bloque.hidden = !palabras.length && !esAudio();
+  $("revVozPista").textContent = palabras.length ? t("revVozPista") : t("revVozVacia");
+  $("revSugeridas").hidden = !palabras.length;
+  const caja = $("revTranscripcion");
+  caja.replaceChildren();
+  palabras.forEach((p, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "rev-palabra" + (rev.pitar.has(i) ? " pitada" : "");
+    b.dataset.i = i;
+    b.textContent = p.texto;
+    b.title = reloj(p.desde);
+    b.setAttribute("aria-pressed", String(rev.pitar.has(i)));
+    b.setAttribute(
+      "aria-label",
+      t("palabraAria", { palabra: p.texto, estado: rev.pitar.has(i) ? t("pitada") : t("sinPitar") }),
+    );
+    caja.append(b, " ");
   });
-  pintarMarcas();
-  pintarTiempo();
+  marcarPalabraActual();
+}
+
+/** Resalta la palabra que se dice en el fotograma actual del vídeo. */
+function marcarPalabraActual() {
+  if (!esVideo()) return;
+  const s = segundoDe(rev.f);
+  document.querySelectorAll(".rev-palabra").forEach((b) => {
+    const p = rev.datos.palabras[b.dataset.i];
+    b.classList.toggle("actual", p.desde <= s && s < p.hasta);
+  });
 }
 
 function resaltar(id) {
@@ -637,9 +728,16 @@ function pintarMarcas() {
   if (!esVideo()) return;
   const marcas = $("revMarcas");
   marcas.replaceChildren();
-  const tramos = rev.datos.caras.flatMap((c) => (rev.visibles.has(c.id) ? [] : c.tramos));
+  const tramos = rev.datos.hallazgos.flatMap((c) => (rev.visibles.has(c.id) ? [] : c.tramos));
   for (const z of rev.manuales) tramos.push([z.desde, z.hasta]);
   marcas.append(...lineaTiempo(tramos, "x").childNodes);
+  // las palabras tapadas, en otro color, en la parte de abajo
+  const fps = rev.datos.fps || 1;
+  const voz = [...rev.pitar].map((i) => rev.datos.palabras[i]).map((p) => [p.desde * fps, p.hasta * fps]);
+  for (const s of lineaTiempo(voz, "x").querySelectorAll("span")) {
+    s.className = "voz";
+    marcas.append(s);
+  }
 }
 
 function pintarZonas() {
@@ -686,13 +784,25 @@ function pintarZonas() {
 
 function pintarResumenRevision() {
   if (!rev.datos) return;
-  const total = rev.datos.caras.length;
-  const n = total - rev.visibles.size;
-  const z = rev.manuales.length;
   const partes = [];
-  if (total) partes.push(t("resumen", { n, total }));
+  let tapado = 0;
+  for (const [clase, clave] of [["cara", "resumen"], ["texto", "resumenTextos"]]) {
+    const hallados = deClase(clase);
+    const n = hallados.filter((h) => !rev.visibles.has(h.id)).length;
+    if (hallados.length) partes.push(t(clave, { n, total: hallados.length }));
+    tapado += n;
+  }
+  const z = rev.manuales.length;
   if (z) partes.push(z === 1 ? t("resumenZona") : t("resumenZonas", { n: z }));
-  $("revResumen").textContent = n + z === 0 ? t("resumenNada") : partes.join(" · ");
+  const w = rev.pitar.size;
+  const silencio = rev.datos.pitido === "silencio";
+  if (w)
+    partes.push(
+      w === 1
+        ? t(silencio ? "resumenSilencio1" : "resumenPalabra")
+        : t(silencio ? "resumenSilencio" : "resumenPalabras", { n: w }),
+    );
+  $("revResumen").textContent = tapado + z + w === 0 ? t("resumenNada") : partes.join(" · ");
   const quedan = pendientesDeRevision().length;
   $("revGuardar").textContent = quedan ? t("guardarSeguir", { n: quedan }) : t("guardar");
 }
@@ -702,6 +812,7 @@ function pintarRevisionCompleta() {
   pintarVista();
   pintarCaras();
   pintarZonas();
+  pintarTranscripcion();
   pintarCapa();
   pintarResumenRevision();
 }
@@ -732,12 +843,27 @@ function prepararRevision() {
     api.cancelar(id);
   });
   $("revGuardar").addEventListener("click", guardarRevisionActual);
-  $("revTodas").addEventListener("click", () => {
-    if (rev.visibles.size === 0) rev.datos.caras.forEach((c) => rev.visibles.add(c.id));
-    else rev.visibles.clear();
-    pintarCaras();
+  $("revTodas").addEventListener("click", () => alternarTodas("cara"));
+  $("revTodosTextos").addEventListener("click", () => alternarTodas("texto"));
+  $("revTranscripcion").addEventListener("click", (e) => {
+    const b = e.target.closest(".rev-palabra");
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    rev.pitar.has(i) ? rev.pitar.delete(i) : rev.pitar.add(i);
+    b.classList.toggle("pitada", rev.pitar.has(i));
+    b.setAttribute("aria-pressed", String(rev.pitar.has(i)));
+    const p = rev.datos.palabras[i];
+    b.setAttribute("aria-label", t("palabraAria", { palabra: p.texto, estado: rev.pitar.has(i) ? t("pitada") : t("sinPitar") }));
+    pintarMarcas();
+    pintarTiempo();
     pintarResumenRevision();
-    pedirFotograma(true);
+  });
+  $("revSugeridas").addEventListener("click", () => {
+    rev.pitar = new Set(rev.datos.palabras.flatMap((p, i) => (p.sugerida ? [i] : [])));
+    pintarTranscripcion();
+    pintarMarcas();
+    pintarTiempo();
+    pintarResumenRevision();
   });
   // en las líneas de tiempo de cada cara, pulsar lleva a ese momento
   $("revListaCaras").addEventListener("click", (e) => {
@@ -846,10 +972,11 @@ async function iniciar() {
     e.fase = p.fase;
     e.avance = p.avance;
     if (p.caras != null) e.caras = p.caras;
+    if (p.palabras != null) e.palabras = p.palabras;
     if (p.salida) e.salida = p.salida;
     if (p.mensaje) e.mensaje = p.mensaje;
     pintarItem(e);
-    if (p.fase === "revision" && rev.autoAbrir && !rev.id) abrirRevision(p.id);
+    if (p.fase === "revision" && rev.autoAbrir && !rev.id && !rev.abriendo) abrirRevision(p.id);
     if (rev.datos) pintarResumenRevision();
     if (p.fase === "cancelado" && rev.id === p.id) cerrarRevision();
   });

@@ -37,7 +37,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Descargar modelo de caras y ffmpeg
+      - name: Descargar modelos (caras, texto y voz) y ffmpeg
         shell: bash
         run: bash scripts/preparar.sh ${{ matrix.triple }}
 
@@ -65,6 +65,7 @@ jobs:
             cp target/release/ombra.exe portable/Ombra/Ombra.exe
             cp target/release/ombra-ffmpeg.exe portable/Ombra/
             cp scripts/portable.txt portable/Ombra/portable.txt
+            cp modelos/ggml-base-q8_0.bin portable/Ombra/ombra-whisper.bin
             (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)
           else
             cp target/release/bundle/appimage/*.AppImage "descargas/Ombra-$VERSION-Linux-Portable.AppImage"

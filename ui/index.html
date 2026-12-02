@@ -100,6 +100,21 @@
           </div>
         </div>
         <div class="ajuste">
+          <span class="ajuste-titulo" id="lblTexto" data-i18n="optTexto"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblTexto" data-clave="texto">
+            <button type="button" role="radio" data-valor="true" data-i18n="textoTapar" data-i18n-title="textoTaparT"></button>
+            <button type="button" role="radio" data-valor="false" data-i18n="textoNo" data-i18n-title="textoNoT"></button>
+          </div>
+        </div>
+        <div class="ajuste">
+          <span class="ajuste-titulo" id="lblPitido" data-i18n="optPitido"></span>
+          <div class="segmentos" role="radiogroup" aria-labelledby="lblPitido" data-clave="pitido">
+            <button type="button" role="radio" data-valor="pitido" data-i18n="pitPitido" data-i18n-title="pitPitidoT"></button>
+            <button type="button" role="radio" data-valor="silencio" data-i18n="pitSilencio" data-i18n-title="pitSilencioT"></button>
+            <button type="button" role="radio" data-valor="ninguno" data-i18n="pitNinguno" data-i18n-title="pitNingunoT"></button>
+          </div>
+        </div>
+        <div class="ajuste">
           <span class="ajuste-titulo" id="lblRevisar" data-i18n="antesDeGuardar"></span>
           <div class="segmentos" role="radiogroup" aria-labelledby="lblRevisar" data-clave="revisar">
             <button type="button" role="radio" data-valor="true" data-i18n="optRevisar" data-i18n-title="optRevisarT"></button>
@@ -190,6 +205,22 @@
             </div>
             <ul id="revListaCaras" class="rev-lista"></ul>
             <p id="revSinCaras" class="rev-vacio" data-i18n="revSinCaras" hidden></p>
+          </section>
+          <section id="revBloqueTextos" class="rev-bloque">
+            <div class="rev-bloque-cab">
+              <h3 data-i18n="revTextos"></h3>
+              <button id="revTodosTextos" class="btn pequeno fantasma" type="button"></button>
+            </div>
+            <ul id="revListaTextos" class="rev-lista"></ul>
+            <p id="revSinTextos" class="rev-vacio" data-i18n="revSinTextos" hidden></p>
+          </section>
+          <section id="revBloqueVoz" class="rev-bloque rev-voz">
+            <div class="rev-bloque-cab">
+              <h3 data-i18n="revVoz"></h3>
+              <button id="revSugeridas" class="btn pequeno fantasma" type="button" data-i18n="restablecer"></button>
+            </div>
+            <p id="revVozPista" class="rev-vacio"></p>
+            <p id="revTranscripcion" class="rev-transcripcion"></p>
           </section>
           <section class="rev-bloque">
             <div class="rev-bloque-cab"><h3 data-i18n="revZonas"></h3></div>

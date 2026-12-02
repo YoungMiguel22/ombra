@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::collections::BTreeMap;
 
 use ombra_motor::{
-    analizar, ffmpeg, guardar, modelo, procesar_archivo, voz, Cara, CaraHallada, Control, Detector, Efecto, Imagen,
-    Opciones, Plan, PresetVoz, Resultado, ZonaManual,
+    analizar, ffmpeg, guardar, modelo, procesar_archivo, texto, voz, Cara, Clase, Control, Detector, Detectores,
+    Efecto, Hallazgo, Imagen, Opciones, Pitido, Plan, PresetVoz, Resultado, Transcriptor, ZonaManual,
 };
 
 /// Detector simulado: una "cara" fija en el centro.
@@ -112,8 +112,14 @@ fn video_tapa_cambia_la_voz_y_borra_metadatos() {
         e,
     ]);
     let mut fases = Vec::new();
-    let salida =
-        procesar_archivo(&entrada, &opciones(), Some(&Falso), &mut |p| fases.push(p.fase), &Control::new()).unwrap();
+    let salida = procesar_archivo(
+        &entrada,
+        &opciones(),
+        &Detectores::caras(&Falso),
+        &mut |p| fases.push(p.fase),
+        &Control::new(),
+    )
+    .unwrap();
     assert!(salida.exists());
     let info = ffmpeg::informacion(&salida).unwrap();
     assert!(info.audio, "falta el audio");
@@ -145,7 +151,7 @@ fn foto_aplica_la_orientacion_y_quita_exif() {
     std::fs::write(&entrada, con_exif).unwrap();
 
     let op = Opciones { efecto: Efecto::Negro, ..opciones() };
-    let salida = procesar_archivo(&entrada, &op, Some(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    let salida = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
     let res = image::open(&salida).unwrap();
     assert_eq!((res.width(), res.height()), (100, 200), "no se aplicó la orientación");
     let bytes = std::fs::read(&salida).unwrap();
@@ -169,7 +175,7 @@ fn audio_cambia_la_voz() {
         "artist=Alguien",
         entrada.to_str().unwrap(),
     ]);
-    let salida = procesar_archivo(&entrada, &opciones(), None, &mut |_| {}, &Control::new()).unwrap();
+    let salida = procesar_archivo(&entrada, &opciones(), &Detectores::default(), &mut |_| {}, &Control::new()).unwrap();
     assert!(salida.to_string_lossy().ends_with("_anonimo.wav"));
     let _ = std::fs::remove_dir_all(d);
 }
@@ -198,7 +204,7 @@ fn cancelar_no_deja_archivos_a_medias() {
         std::thread::sleep(std::time::Duration::from_millis(200));
         c2.cancelar();
     });
-    assert!(procesar_archivo(&entrada, &opciones(), Some(&Falso), &mut |_| {}, &control).is_err());
+    assert!(procesar_archivo(&entrada, &opciones(), &Detectores::caras(&Falso), &mut |_| {}, &control).is_err());
     let parciales = std::fs::read_dir(&d)
         .unwrap()
         .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("parcial"))
@@ -229,15 +235,16 @@ fn revision_deja_caras_a_la_vista_y_tapa_zonas_a_mano() {
     let original = foto_de_colores(&entrada, 300, 200);
     let op = Opciones { efecto: Efecto::Negro, ..opciones() };
 
-    let a = analizar(&entrada, &op, Some(&Falso), &mut |_| {}, &Control::new()).unwrap();
-    assert_eq!((a.w, a.h, a.caras.len()), (300, 200, 1));
-    assert!(a.caras[0].miniatura.is_some(), "falta la miniatura de la cara");
+    let a = analizar(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert_eq!((a.w, a.h, a.hallazgos.len()), (300, 200, 1));
+    assert!(a.hallazgos[0].miniatura.is_some(), "falta la miniatura de la cara");
 
     // la cara encontrada se deja a la vista y se tapa una esquina a mano
     let plan = Plan {
-        visibles: vec![a.caras[0].id],
+        visibles: vec![a.hallazgos[0].id],
         manuales: vec![ZonaManual { caja: [10.0, 10.0, 60.0, 60.0], desde: 0, hasta: 0 }],
         efecto: None,
+        pitar: None,
     };
     assert_eq!(a.tapadas(&plan), 1);
     let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
@@ -271,10 +278,10 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
         entrada.to_str().unwrap(),
     ]);
     let op = Opciones { efecto: Efecto::Negro, voz: PresetVoz::Ninguna, ..opciones() };
-    let a = analizar(&entrada, &op, Some(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    let a = analizar(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
     assert!((48..=52).contains(&a.fotogramas), "fotogramas: {}", a.fotogramas);
-    assert_eq!(a.caras.len(), 1, "la misma cara en todos los fotogramas es una sola");
-    assert_eq!(a.caras[0].tramos(), vec![(0, a.fotogramas - 1)]);
+    assert_eq!(a.hallazgos.len(), 1, "la misma cara en todos los fotogramas es una sola");
+    assert_eq!(a.hallazgos[0].tramos(), vec![(0, a.fotogramas - 1)]);
     assert!((a.segundo(25) - 1.0).abs() < 1e-6);
 
     // un fotograma suelto para la vista previa
@@ -283,9 +290,10 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
 
     // la cara se deja a la vista; se tapa una esquina solo en el primer segundo
     let plan = Plan {
-        visibles: vec![a.caras[0].id],
+        visibles: vec![a.hallazgos[0].id],
         manuales: vec![ZonaManual { caja: [0.0, 0.0, 120.0, 120.0], desde: 0, hasta: 24 }],
         efecto: None,
+        pitar: None,
     };
     let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
     let brillo = |t: f64, x: usize, y: usize| {
@@ -302,7 +310,191 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
 #[test]
 fn tramos_de_una_cara() {
     let cajas: BTreeMap<usize, [f32; 4]> = [0, 1, 2, 7, 8, 20].into_iter().map(|f| (f, [0.0; 4])).collect();
-    let c = CaraHallada { id: 1, cajas, miniatura: None };
+    let c = Hallazgo { id: 1, clase: Clase::Cara, cajas, miniatura: None };
     assert_eq!(c.tramos(), vec![(0, 2), (7, 8), (20, 20)]);
     assert_eq!(c.primera(), 0);
+}
+
+/// Detector de texto simulado: un "cartel" fijo en la esquina de arriba a la izquierda.
+struct FalsoTexto;
+impl Detector for FalsoTexto {
+    fn detectar(&self, img: &Imagen, _alta: bool) -> Resultado<Vec<Cara>> {
+        let (w, h) = (img.w as f32, img.h as f32);
+        Ok(vec![Cara { caja: [w * 0.05, h * 0.05, w * 0.35, h * 0.15], puntuacion: 0.9 }])
+    }
+}
+
+#[test]
+fn el_texto_se_tapa_entero_como_un_rectangulo() {
+    let d = carpeta("texto-foto");
+    let entrada = d.join("calle.png");
+    foto_de_colores(&entrada, 300, 200);
+    let op = Opciones { efecto: Efecto::Negro, ..opciones() };
+    let det = Detectores { caras: Some(&Falso), texto: Some(&FalsoTexto), voz: None };
+    let a = analizar(&entrada, &op, &det, &mut |_| {}, &Control::new()).unwrap();
+    let clases: Vec<Clase> = a.hallazgos.iter().map(|h| h.clase).collect();
+    assert_eq!(clases, vec![Clase::Cara, Clase::Texto]);
+    let ids: Vec<u32> = a.hallazgos.iter().map(|h| h.id).collect();
+    assert_ne!(ids[0], ids[1], "cara y texto con el mismo id");
+
+    let salida = guardar(&entrada, &a, &Plan::default(), &op, &mut |_| {}, &Control::new()).unwrap();
+    let res = image::open(&salida).unwrap().to_rgb8();
+    // las esquinas del recuadro del texto también quedan tapadas (no es un óvalo)
+    assert_eq!(res.get_pixel(16, 11).0, [0, 0, 0], "esquina del texto sin tapar");
+    assert_eq!(res.get_pixel(104, 29).0, [0, 0, 0], "esquina del texto sin tapar");
+
+    // sin buscar texto, solo queda la cara
+    let op = Opciones { texto: false, ..op };
+    let a = analizar(&entrada, &op, &det, &mut |_| {}, &Control::new()).unwrap();
+    assert_eq!(a.hallazgos.len(), 1);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn el_texto_de_un_video_se_sigue_aunque_se_busque_a_saltos() {
+    let d = carpeta("texto-video");
+    let entrada = d.join("calle.mp4");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x240:rate=25:duration=2",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        entrada.to_str().unwrap(),
+    ]);
+    let det = Detectores { caras: Some(&Falso), texto: Some(&FalsoTexto), voz: None };
+    let a = analizar(&entrada, &opciones(), &det, &mut |_| {}, &Control::new()).unwrap();
+    let texto = a.hallazgos.iter().find(|h| h.clase == Clase::Texto).expect("no se encontró el texto");
+    // se busca cada ~medio segundo, pero se tapa en todos los fotogramas
+    assert_eq!(texto.tramos(), vec![(0, a.fotogramas - 1)]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn manchas_de_texto_a_recuadros() {
+    // mapa 40x20 con una "línea de texto" de 20x4 y un píxel suelto
+    let (w, h) = (40, 20);
+    let mut mapa = vec![0f32; w * h];
+    for y in 8..12 {
+        for x in 10..30 {
+            mapa[y * w + x] = 0.9;
+        }
+    }
+    mapa[2 * w + 2] = 0.95;
+    let cajas = texto::cajas_de_texto(&mapa, w, h);
+    assert_eq!(cajas.len(), 1, "{cajas:?}");
+    let c = cajas[0].caja;
+    assert!(c[0] < 10.0 && c[2] > 30.0 && c[1] < 8.0 && c[3] > 12.0, "no se agrandó: {c:?}");
+}
+
+#[test]
+fn detector_de_texto_real_encuentra_una_matricula() {
+    // hace falta una fuente para escribir el texto con ffmpeg
+    let fuentes = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"];
+    let Some(fuente) = fuentes.iter().find(|f| std::path::Path::new(f).exists()) else {
+        eprintln!("sin fuente DejaVu: se salta la prueba");
+        return;
+    };
+    let d = carpeta("texto-real");
+    let ruta = d.join("matricula.png");
+    let filtro = format!(
+        "drawbox=x=380:y=470:w=420:h=110:color=white:t=fill,\
+         drawtext=fontfile={fuente}:text='4821 KLM':fontsize=78:fontcolor=black:x=410:y=485"
+    );
+    ff(&["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x6b8e9e:s=1280x720", "-vf", &filtro, "-frames:v", "1"]
+        .into_iter()
+        .chain([ruta.to_str().unwrap()])
+        .collect::<Vec<_>>());
+    let img = image::open(&ruta).unwrap().to_rgb8();
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let im = Imagen { data: img.into_raw(), w, h };
+    let det = modelo::crear_texto().expect("no carga el modelo de texto");
+    let cajas = det.detectar(&im, false).expect("el modelo de texto falla al ejecutarse");
+    assert_eq!(cajas.len(), 1, "{cajas:?}");
+    // a fondo (imagen entera + mosaicos) sigue siendo una sola matrícula
+    let a_fondo = det.detectar(&im, true).unwrap();
+    assert_eq!(a_fondo.len(), 1, "{a_fondo:?}");
+    let c = cajas[0].caja;
+    // la matrícula está escrita en x 410..790, y 485..545 aprox.
+    assert!(c[0] < 420.0 && c[2] > 780.0 && c[1] < 495.0 && c[3] > 540.0, "no cubre la matrícula: {c:?}");
+    // y en una imagen gris no ve texto
+    let gris = Imagen { data: vec![128; 800 * 600 * 3], w: 800, h: 600 };
+    assert!(det.detectar(&gris, true).unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn whisper_transcribe_y_sugiere_datos_personales() {
+    // necesita el modelo (scripts/preparar) y una voz grabada en OMBRA_PRUEBA_VOZ
+    let (Some(modelo), Ok(voz)) = (ombra_motor::transcripcion::buscar_modelo(), std::env::var("OMBRA_PRUEBA_VOZ"))
+    else {
+        eprintln!("sin modelo de Whisper o sin OMBRA_PRUEBA_VOZ: se salta la prueba");
+        return;
+    };
+    let w = ombra_motor::transcripcion::Whisper::cargar(&modelo).expect("no carga Whisper");
+    let x = ffmpeg::audio_mono(std::path::Path::new(&voz), ombra_motor::transcripcion::FRECUENCIA_WHISPER).unwrap();
+    let t = std::time::Instant::now();
+    let (palabras, idioma) = w.transcribir(&x, &mut |_| {}, &Control::new()).unwrap();
+    eprintln!("{:.1} s de audio en {:?} · idioma {idioma:?}", x.len() as f32 / 16000.0, t.elapsed());
+    for p in &palabras {
+        eprintln!("{:6.2}-{:6.2} {}{}", p.desde, p.hasta, if p.sugerida { "* " } else { "  " }, p.texto);
+    }
+    assert!(!palabras.is_empty());
+
+    // de principio a fin: analizar, pitar lo sugerido y guardar
+    let d = carpeta("whisper");
+    let entrada = d.join("nota.wav");
+    std::fs::copy(&voz, &entrada).unwrap();
+    let det = Detectores { voz: Some(&w), ..Detectores::default() };
+    let op = Opciones { voz: PresetVoz::Ninguna, ..opciones() };
+    let a = analizar(&entrada, &op, &det, &mut |_| {}, &Control::new()).unwrap();
+    assert!(a.palabras.iter().any(|p| p.sugerida), "no sugiere nada");
+    let mut pitadas = None;
+    let salida =
+        guardar(&entrada, &a, &Plan::default(), &op, &mut |p| pitadas = p.palabras.or(pitadas), &Control::new())
+            .unwrap();
+    assert!(salida.exists());
+    assert_eq!(pitadas, Some(a.palabras.iter().filter(|p| p.sugerida).count()));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn sugerencias_de_datos_personales() {
+    use ombra_motor::transcripcion::{sugerir, tramos, Palabra};
+    let frase = "Hola, buenos días. Me llamo laura martínez y vivo en Valencia, en la calle mayor número 23. \
+                 Mi teléfono es 654. Tres más uno, nueve ocho siete. I think so. Gracias.";
+    let mut p: Vec<Palabra> = frase
+        .split_whitespace()
+        .enumerate()
+        .map(|(i, t)| Palabra { texto: t.into(), desde: i as f64 * 0.4, hasta: i as f64 * 0.4 + 0.3, sugerida: false })
+        .collect();
+    sugerir(&mut p);
+    let marcadas: Vec<&str> = p.iter().filter(|p| p.sugerida).map(|p| p.texto.as_str()).collect();
+    assert_eq!(
+        marcadas,
+        ["laura", "martínez", "Valencia,", "mayor", "número", "23.", "654.", "Tres", "uno,", "nueve", "ocho", "siete."]
+    );
+    // "Tres" y "uno," se tapan de un tirón, con "más" en medio
+    let t = tramos(&p.iter().filter(|p| p.sugerida).collect::<Vec<_>>());
+    assert!(t.iter().any(|(a, b)| *a < p[23].desde && *b > p[25].hasta), "{t:?}");
+}
+
+#[test]
+fn el_pitido_tapa_solo_su_tramo() {
+    use ombra_motor::transcripcion::pitar;
+    let sr = 16_000;
+    let mut y = vec![0.5f32; sr * 2];
+    pitar(&mut y, sr, &[(0.5, 1.0)], Pitido::Silencio);
+    assert_eq!(y[sr / 4], 0.5, "se tocó fuera del tramo");
+    assert_eq!(y[sr * 3 / 4], 0.0, "no se silenció");
+    assert_eq!(y[sr * 3 / 2], 0.5, "se tocó fuera del tramo");
+    let mut y = vec![0.0f32; sr * 2];
+    pitar(&mut y, sr, &[(0.5, 1.0)], Pitido::Pitido);
+    assert!(y[sr * 3 / 4 - 20..sr * 3 / 4 + 20].iter().any(|v| v.abs() > 0.2), "no hay pitido");
 }

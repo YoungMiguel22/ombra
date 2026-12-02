@@ -1,3 +1,3 @@
-- **EN** — The face model (`face_detection_yunet_2023mar.onnx`) is downloaded here by `scripts/preparar.sh` / `scripts\preparar.ps1`.
-- **ES** — Aquí se descarga el modelo de caras (`face_detection_yunet_2023mar.onnx`) con `scripts/preparar.sh` / `scripts\preparar.ps1`.
-- **CA** — Aquí es baixa el model de cares (`face_detection_yunet_2023mar.onnx`) amb `scripts/preparar.sh` / `scripts\preparar.ps1`.
+- **EN** — `scripts/preparar.sh` / `scripts\preparar.ps1` download the models here: faces (`face_detection_yunet_2023mar.onnx`), text (`text_detection_en_ppocrv3_2023may.onnx`) and speech (`ggml-base-q8_0.bin`, Whisper).
+- **ES** — Aquí se descargan los modelos con `scripts/preparar.sh` / `scripts\preparar.ps1`: caras (`face_detection_yunet_2023mar.onnx`), texto (`text_detection_en_ppocrv3_2023may.onnx`) y voz (`ggml-base-q8_0.bin`, Whisper).
+- **CA** — Aquí es baixen els models amb `scripts/preparar.sh` / `scripts\preparar.ps1`: cares (`face_detection_yunet_2023mar.onnx`), text (`text_detection_en_ppocrv3_2023may.onnx`) i veu (`ggml-base-q8_0.bin`, Whisper).

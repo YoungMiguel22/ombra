@@ -72,19 +72,71 @@ pub fn bloques_para(c: Caja) -> usize {
     (((c[2] - c[0]) / 12.0).round() as usize).clamp(4, 9)
 }
 
-/// Tapa una caja con el efecto elegido (modifica `img`).
+/// Cómo se tapa una zona.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forma {
+    /// caras: óvalo con margen para el pelo, las orejas y la barbilla
+    Ovalo,
+    /// texto y zonas marcadas a mano: el rectángulo entero
+    Rectangulo,
+}
+
+/// Tapa una zona con la forma y el efecto elegidos (modifica `img`).
+/// `escala` es el tamaño de `img` respecto al original (1 al guardar; menos en
+/// las vistas previas), para que la vista previa se vea igual que el resultado.
+pub fn tapar_zona(img: &mut Imagen, caja: Caja, forma: Forma, efecto: Efecto, escala: f32) {
+    match forma {
+        Forma::Ovalo => tapar(img, caja, efecto, bloques_para(escalar(caja, 1.0 / escala.max(1e-6)))),
+        Forma::Rectangulo => {
+            let (w, h) = (caja[2] - caja[0], caja[3] - caja[1]);
+            let m = w.min(h) * 0.12;
+            let x1 = (caja[0] - m).floor().max(0.0) as usize;
+            let y1 = (caja[1] - m).floor().max(0.0) as usize;
+            let x2 = ((caja[2] + m).ceil().max(0.0) as usize).min(img.w);
+            let y2 = ((caja[3] + m).ceil().max(0.0) as usize).min(img.h);
+            if x2 < x1 + 2 || y2 < y1 + 2 {
+                return;
+            }
+            // cuadrados de media letra de alto: el texto queda ilegible
+            let lado = ((y2 - y1).min(x2 - x1) as f32 / 2.0).max(1.0);
+            let bx = (((x2 - x1) as f32 / lado).round() as usize).clamp(1, 64);
+            let by = (((y2 - y1) as f32 / lado).round() as usize).clamp(1, 64);
+            tapar_region(img, [x1, y1, x2, y2], efecto, (bx, by), (bx, by), false);
+        }
+    }
+}
+
+/// Tapa una caja (cara) con el efecto elegido (modifica `img`).
 pub fn tapar(img: &mut Imagen, caja: Caja, efecto: Efecto, bloques: usize) {
     let [x1, y1, x2, y2] = ampliar(caja, 0.22, img.w, img.h);
     let (cw, ch) = (x2 - x1, y2 - y1);
     if cw < 2 || ch < 2 {
         return;
     }
+    let bx = bloques.max(1);
+    let by = ((bloques as f32 * ch as f32 / cw as f32).round() as usize).max(1);
+    let gx = ((bloques as f32 * 0.75).round() as usize).max(4);
+    let gy = ((gx as f32 * ch as f32 / cw as f32).round() as usize).max(1);
+    tapar_region(img, [x1, y1, x2, y2], efecto, (bx, by), (gx, gy), true);
+}
+
+/// Tapa la región [x1, y1, x2, y2]: entera o solo el óvalo inscrito.
+/// `pixeles` es la rejilla del pixelado y `borroso` la del desenfoque.
+fn tapar_region(
+    img: &mut Imagen,
+    [x1, y1, x2, y2]: [usize; 4],
+    efecto: Efecto,
+    (bx, by): (usize, usize),
+    (gx, gy): (usize, usize),
+    ovalo: bool,
+) {
+    let (cw, ch) = (x2 - x1, y2 - y1);
     let cx = (x1 + x2) as f32 / 2.0;
     let cy = (y1 + y2) as f32 / 2.0;
     let rx = cw as f32 / 2.0;
     let ry = ch as f32 / 2.0;
     let w = img.w;
-    let dentro = |x: usize, y: usize| dentro_elipse(x as f32 + 0.5, y as f32 + 0.5, cx, cy, rx, ry);
+    let dentro = |x: usize, y: usize| !ovalo || dentro_elipse(x as f32 + 0.5, y as f32 + 0.5, cx, cy, rx, ry);
 
     match efecto {
         Efecto::Negro => {
@@ -98,8 +150,7 @@ pub fn tapar(img: &mut Imagen, caja: Caja, efecto: Efecto, bloques: usize) {
             }
         }
         Efecto::Pixelar => {
-            let bx = bloques.max(1);
-            let by = ((bloques as f32 * ch as f32 / cw as f32).round() as usize).max(1);
+            let (bx, by) = (bx.max(1), by.max(1));
             let mut medias = vec![0f64; bx * by * 3];
             let mut cuenta = vec![0f64; bx * by];
             let bloque = |x: usize, y: usize| {
@@ -138,9 +189,7 @@ pub fn tapar(img: &mut Imagen, caja: Caja, efecto: Efecto, bloques: usize) {
         }
         Efecto::Desenfocar => {
             // parte de un pixelado: así el desenfoque no se puede "deshacer"
-            let gx = ((bloques as f32 * 0.75).round() as usize).max(4);
-            let gy = ((gx as f32 * ch as f32 / cw as f32).round() as usize).max(1);
-            let mini = redimensionar(&recortar(img, x1, y1, cw, ch), gx, gy);
+            let mini = redimensionar(&recortar(img, x1, y1, cw, ch), gx.max(1), gy.max(1));
             let suave = redimensionar(&mini, cw, ch);
             for y in y1..y2 {
                 for x in x1..x2 {

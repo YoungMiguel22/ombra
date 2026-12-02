@@ -21,10 +21,13 @@ struct Pista {
     perdidos: usize,
 }
 
-#[derive(Default)]
 pub struct Seguidor {
     pistas: Vec<Pista>,
     sig: u32,
+    /// fotogramas extra que se tapan antes y después de cada aparición
+    relleno: usize,
+    /// veces que hay que verlo para que cuente (una sola suele ser un error)
+    min_vistas: usize,
     /// id -> (fotograma -> caja detectada)
     vistas: HashMap<u32, BTreeMap<usize, Caja>>,
 }
@@ -40,9 +43,27 @@ fn dist_centros(a: Caja, b: Caja) -> f32 {
     dx.hypot(dy) / tam
 }
 
+impl Default for Seguidor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Seguidor {
     pub fn new() -> Self {
-        Self::default()
+        Self::con(1, RELLENO, MIN_VISTAS)
+    }
+
+    /// Ids a partir de `primer_id` (para que no choquen con los de otro
+    /// seguidor), `relleno` fotogramas de margen y `min_vistas` para contar.
+    pub fn con(primer_id: u32, relleno: usize, min_vistas: usize) -> Self {
+        Self {
+            pistas: Vec::new(),
+            sig: primer_id.saturating_sub(1),
+            relleno,
+            min_vistas: min_vistas.max(1),
+            vistas: HashMap::new(),
+        }
     }
 
     /// Empareja las cajas de un fotograma con las caras conocidas.
@@ -106,18 +127,18 @@ impl Seguidor {
         self.vistas.entry(id).or_default().insert(fotograma, c);
     }
 
-    /// Número de caras distintas (vistas al menos MIN_VISTAS veces).
+    /// Número de caras distintas (vistas al menos `min_vistas` veces).
     pub fn num_caras(&self) -> usize {
-        self.vistas.values().filter(|v| v.len() >= MIN_VISTAS).count()
+        self.vistas.values().filter(|v| v.len() >= self.min_vistas).count()
     }
 
-    /// Cada cara (vista al menos MIN_VISTAS veces) con sus cajas finales por
+    /// Cada cara (vista al menos `min_vistas` veces) con sus cajas finales por
     /// fotograma: huecos rellenados y unos fotogramas de margen. Ordenadas por
     /// su primera aparición.
     pub fn pistas_completas(&self, total: usize) -> Vec<(u32, BTreeMap<usize, Caja>)> {
         let mut out = Vec::new();
         for (id, vistas) in &self.vistas {
-            if vistas.len() < MIN_VISTAS {
+            if vistas.len() < self.min_vistas {
                 continue;
             }
             let mut cajas = BTreeMap::new();
@@ -128,11 +149,11 @@ impl Seguidor {
             };
             let fr: Vec<(usize, Caja)> = vistas.iter().map(|(f, c)| (*f, *c)).collect();
             let (primero, c0) = fr[0];
-            for g in (primero as i64 - RELLENO as i64)..primero as i64 {
+            for g in (primero as i64 - self.relleno as i64)..primero as i64 {
                 poner(g, c0);
             }
             let (ultimo, cu) = *fr.last().unwrap();
-            for g in ultimo + 1..=ultimo + RELLENO {
+            for g in ultimo + 1..=ultimo + self.relleno {
                 poner(g as i64, cu);
             }
             for (k, (f, c)) in fr.iter().enumerate() {

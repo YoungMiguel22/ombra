@@ -11,9 +11,9 @@
 </div>
 
 <p align="center">
-  <b>Ombra</b> anonimiza fotos, vídeos y audios: encuentra y tapa las caras (siguiéndolas en los
-  vídeos), cambia la voz para que no se reconozca a nadie y borra los datos ocultos. Antes de
-  guardar, ves exactamente qué se va a tapar y decides tú.<br>
+  <b>Ombra</b> anonimiza fotos, vídeos y audios: encuentra y tapa las caras y el texto (matrículas,
+  carteles, documentos), cambia la voz, pita los nombres y teléfonos dichos en voz alta y borra los
+  datos ocultos. Antes de guardar, ves exactamente qué se va a tapar y decides tú.<br>
   <b>Todo se procesa en tu ordenador</b>: nada se sube a internet.
 </p>
 
@@ -26,11 +26,13 @@
 
 ## Qué hace
 
-- **Fotos** → encuentra todas las caras (también pequeñas o lejanas) y las tapa.
-- **Vídeos** → busca las caras en cada fotograma **usando todos los núcleos de la CPU**, las
-  **sigue** aunque se muevan y rellena los momentos en los que el detector las pierde (de perfil,
-  tapadas un instante, movidas). Además **cambia la voz**.
-- **Audios** (notas de voz, entrevistas…) → cambia la voz.
+- **Fotos** → encuentra todas las caras (también pequeñas o lejanas) y todo el texto escrito, y
+  los tapa.
+- **Vídeos** → busca caras y texto en cada fotograma **usando todos los núcleos de la CPU**, los
+  **sigue** aunque se muevan y rellena los momentos en los que el detector los pierde (de perfil,
+  tapados un instante, movidos). Además **cambia la voz** y **pita** los nombres, teléfonos y
+  direcciones dichos en voz alta.
+- **Audios** (notas de voz, entrevistas…) → cambia la voz y pita los datos personales que se dicen.
 - **Borra los datos ocultos**: ubicación GPS, modelo del móvil, fecha, autor…
 - Arrastras archivos o carpetas enteras y se analizan uno tras otro, en cola. El original no se
   toca: el resultado se guarda como `nombre_anonimo.ext`.
@@ -40,29 +42,35 @@
 | Caras | Pixelar · Desenfocar · Tapar (óvalo negro) |
 | Voz | Otra persona · Grave · Aguda · Robot · Sin cambiar |
 | Búsqueda de caras | Rápida · A fondo (caras pequeñas en vídeos grandes, más lenta) |
+| Texto | Tapar (matrículas, carteles, documentos, pantallas…) · No tapar |
+| Datos dichos en voz alta | Pitido · Silencio · No tocar |
 | Antes de guardar | Revisar · Guardar directamente |
 | Guardar en | Junto al original · otra carpeta |
 
 ## Revisión antes de guardar
 
-Cuando una foto o un vídeo está analizado, se abre la pantalla de revisión con todo lo que Ombra
-ha encontrado:
+Cuando un archivo está analizado, se abre la pantalla de revisión con todo lo que Ombra ha
+encontrado:
 
 - **Antes y después a la vez**: arrastra la línea para comparar el original con el resultado, o
   cambia a ver solo el *Original* o solo el *Resultado*.
-- **Cada cara, con su miniatura.** Elige cuáles se tapan y cuáles quedan a la vista (la
-  periodista, la persona que ha aceptado salir…) con un clic en la lista o en la propia imagen.
-- **Tapa cualquier otra cosa** arrastrando sobre la imagen: una matrícula, una acreditación, una
-  pantalla, el número de un portal… En los vídeos, cada zona añadida puede tapar todo el vídeo o
-  solo un tramo (*Empieza aquí* / *Termina aquí*).
-- **Línea de tiempo** (vídeos): muestra cuándo sale cada cara y qué se tapa en cada momento.
-  Pulsa una cara para ir a ella; avanza fotograma a fotograma con ← → (Mayús + flecha = un
-  segundo).
+- **Cada cara y cada texto, con su miniatura.** Elige cuáles se tapan y cuáles quedan a la vista
+  (la periodista, el nombre de una tienda que no importa…) con un clic en la lista o en la propia
+  imagen.
+- **Tapa cualquier otra cosa** arrastrando sobre la imagen: un tatuaje, un uniforme, un objeto…
+  En los vídeos, cada zona añadida puede tapar todo el vídeo o solo un tramo (*Empieza aquí* /
+  *Termina aquí*).
+- **Lo que se dice**, palabra a palabra, con las sugeridas ya marcadas. Pulsa una palabra para
+  taparla o dejarla. En los vídeos se subraya la palabra que se dice en cada momento.
+- **Línea de tiempo** (vídeos): muestra cuándo sale cada cara y cada texto, qué se tapa y cuándo
+  hay un pitido. Pulsa una cara para ir a ella; avanza fotograma a fotograma con ← → (Mayús +
+  flecha = un segundo).
 - **Cómo se tapa** se puede cambiar en cada archivo sin tocar los ajustes generales.
 
-*Guardar* aplica lo que has decidido; si hay más archivos esperando, se abre el siguiente. Si en
-los ajustes eliges **Guardar directamente**, se tapa todo lo encontrado sin preguntar: útil para
-lotes grandes. Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
+Los audios se abren directamente en lo que se dice. *Guardar* aplica lo que has decidido; si hay
+más archivos esperando, se abre el siguiente. Si en los ajustes eliges **Guardar directamente**,
+se tapa todo lo encontrado y todas las palabras sugeridas sin preguntar: útil para lotes grandes.
+Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
 
 ## Idiomas
 
@@ -84,7 +92,8 @@ En **[Releases](../../releases)**:
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
 
 - **Windows portable**: descomprime el `.zip` donde quieras (también en un USB) y abre
-  `Ombra.exe`. Los ajustes se guardan en `Ombra-datos`, al lado: no deja rastro en el PC.
+  `Ombra.exe`. Los ajustes se guardan en `Ombra-datos`, al lado: no deja rastro en el PC. Deja
+  `ombra-whisper.bin` (el modelo de voz) en la misma carpeta.
   Usa WebView2, que ya viene con Windows 10 y 11.
 - **Linux AppImage**: `chmod +x Ombra-*.AppImage` y doble clic.
 - **Linux .deb**: `sudo apt install ./Ombra-*-Linux-Instalador.deb`
@@ -93,15 +102,16 @@ En **[Releases](../../releases)**:
 
 | | Ombra (Rust + Tauri) | Una app típica con Electron |
 |---|---|---|
-| Programa | ~10 MB | ~150 MB (incluye un Chromium entero) |
+| Programa | ~15 MB | ~150 MB (incluye un Chromium entero) |
 | Memoria en reposo | ~40–80 MB | ~200–300 MB |
 | Procesado | código nativo, todos los núcleos | JavaScript, un núcleo |
 
 La interfaz usa el motor web que ya trae el sistema (WebView2 en Windows, WebKitGTK en Linux).
-El detector de caras se ejecuta con [tract](https://github.com/sonos/tract), ONNX en Rust puro:
-no hace falta ninguna DLL y el modelo va incrustado en el ejecutable. Lo único externo es
-**ffmpeg**, que se incluye al lado del programa para leer y guardar vídeo y audio (es la parte
-que más ocupa de la descarga).
+Los detectores de caras y de texto se ejecutan con [tract](https://github.com/sonos/tract), ONNX
+en Rust puro: no hace falta ninguna DLL y los modelos van incrustados en el ejecutable. La voz se
+transcribe con [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compilado dentro del
+programa. Al lado van dos piezas: **ffmpeg**, para leer y guardar vídeo y audio, y el **modelo de
+voz de Whisper** (~80 MB). Son lo que más ocupa de la descarga.
 
 ## Cómo funciona
 
@@ -125,14 +135,28 @@ espectro (cepstro) con un factor que además varía lentamente en el tiempo. As�
 "deshacer" un cambio de tono para recuperar la voz. La duración no cambia: el audio sigue
 sincronizado con el vídeo.
 
+**Texto.** [PP-OCRv3](https://github.com/opencv/opencv_zoo/tree/main/models/text_detection_ppocr)
+(PaddleOCR, vía OpenCV Zoo) encuentra dónde hay texto escrito; no lo lee, solo lo marca para
+taparlo. En los vídeos lo busca dos veces por segundo y lo sigue como a las caras. El texto se tapa
+con un rectángulo entero, en cuadros de media letra de alto, para que no se pueda leer.
+
+**Datos personales dichos en voz alta.** El audio se transcribe en tu ordenador con
+[Whisper](https://github.com/openai/whisper) (el modelo «base», que entiende català, castellano,
+inglés y muchos idiomas más), palabra a palabra y con el momento en que se dice cada una. Se
+marcan las que parecen datos personales: nombres, números (teléfonos, DNI, portales), correos y lo
+que viene después de «me llamo» o «calle». Al guardar, esos momentos se tapan con un pitido o con
+silencio, después de cambiar la voz.
+
 ## Desarrollo
 
-Necesitas [Rust](https://rustup.rs) y la CLI de Tauri (`cargo install tauri-cli --version "^2"`).
+Necesitas [Rust](https://rustup.rs), la CLI de Tauri (`cargo install tauri-cli --version "^2"`) y
+[CMake](https://cmake.org) con un compilador de C++ (para compilar whisper.cpp; en Windows, las
+Build Tools de Visual Studio que ya usa Rust).
 En Linux, además, las [dependencias de Tauri](https://tauri.app/start/prerequisites/)
 (`libwebkit2gtk-4.1-dev` y compañía).
 
 ```bash
-# 1. Descargar el modelo de caras y ffmpeg (no van en el repositorio)
+# 1. Descargar los modelos (caras, texto, voz) y ffmpeg (no van en el repositorio)
 bash scripts/preparar.sh                                        # Linux
 powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1   # Windows
 
@@ -155,6 +179,8 @@ motor/                   biblioteca en Rust con todo el procesado (sin interfaz)
   src/detector.rs        YuNet: encajado 640x640, mosaicos y decodificación
   src/modelo.rs          carga del modelo con tract (incrustado en el ejecutable)
   src/seguimiento.rs     seguimiento de caras y relleno de huecos
+  src/texto.rs           detección de texto (PP-OCRv3): del mapa de probabilidad a recuadros
+  src/transcripcion.rs   transcripción (Whisper), sugerencia de datos personales y pitidos
   src/revision.rs        revisión: resultado del análisis y plan (qué se tapa y qué no)
   src/imagen.rs          pixelar / desenfocar / tapar
   src/voz.rs             anonimización de voz (WSOLA, remuestreo, formantes, FFT)

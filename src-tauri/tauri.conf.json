@@ -31,8 +31,8 @@
       "appimage"
     ],
     "category": "Video",
-    "shortDescription": "Anonymize faces and voices in photos, videos and audio",
-    "longDescription": "Automatically pixelates faces (tracking them in videos), changes voices and removes hidden metadata. Everything is processed locally. Available in Catalan, Spanish and English.",
+    "shortDescription": "Anonymize faces, text and voices in photos, videos and audio",
+    "longDescription": "Finds and covers faces and text (licence plates, signs, documents), changes voices, bleeps spoken personal data and removes hidden metadata, with a review screen before saving. Everything is processed locally. Available in Catalan, Spanish and English.",
     "copyright": "Copyright © 2026 Miguel Ortega",
     "publisher": "Miguel Ortega",
     "icon": [
@@ -45,6 +45,9 @@
     "externalBin": [
       "binaries/ombra-ffmpeg"
     ],
+    "resources": {
+      "../modelos/ggml-base-q8_0.bin": "ombra-whisper.bin"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

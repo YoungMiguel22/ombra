@@ -423,3 +423,35 @@ body.con-revision .soltar { z-index: 30; }
   .rev-cuerpo { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .rev-lateral { border-left: 0; border-top: 1px solid var(--borde); max-height: 38vh; }
 }
+
+/* ---------- texto y voz en la revisión ---------- */
+.rev-caja.texto { border-radius: 3px; }
+.rev-caja.texto .rev-caja-num { border-radius: 4px 4px 4px 0; }
+.rev-cara.texto .rev-mini { border-radius: 6px; }
+.rev-cara.texto .rev-mini img { object-fit: contain; background: var(--fondo); }
+.rev-voz[hidden] { display: none; }
+.rev-transcripcion {
+  margin: 8px 0 0; line-height: 2; max-height: 34vh; overflow-y: auto;
+  padding: 8px 10px; border: 1px solid var(--borde); border-radius: 12px; background: var(--fondo);
+  user-select: text;
+}
+.rev-palabra {
+  border: 0; background: transparent; padding: 1px 3px; margin: 0 -1px; border-radius: 5px;
+  cursor: pointer; color: var(--texto); font-size: 13.5px; line-height: 1.4;
+}
+.rev-palabra:hover { background: var(--panel-2); }
+.rev-palabra.pitada {
+  background: rgba(139, 92, 246, 0.28); color: #e9e0ff;
+  text-decoration: line-through; text-decoration-color: rgba(233, 224, 255, 0.6);
+}
+.rev-palabra.actual { box-shadow: inset 0 -2px 0 var(--acento); }
+.rev-marcas span.voz { top: auto; height: 3px; bottom: 0; background: var(--acento-2); }
+
+/* un audio no tiene imagen: la transcripción ocupa el centro */
+.pantalla-revision[data-tipo="audio"] .rev-cuerpo { grid-template-columns: 1fr; }
+.pantalla-revision[data-tipo="audio"] .rev-lateral,
+.pantalla-revision[data-tipo="audio"] #revVer,
+.pantalla-revision[data-tipo="audio"] .rev-principal > :not(.rev-voz) { display: none; }
+.pantalla-revision[data-tipo="audio"] .rev-principal { max-width: 860px; width: 100%; margin: 0 auto; }
+.pantalla-revision[data-tipo="audio"] .rev-transcripcion { max-height: none; font-size: 15px; padding: 14px 16px; }
+.pantalla-revision[data-tipo="audio"] .rev-palabra { font-size: 15px; }

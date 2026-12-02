@@ -1,5 +1,6 @@
 /target/
 /modelos/*.onnx
+/modelos/*.bin
 /src-tauri/binaries/*
 !/src-tauri/binaries/.gitkeep
 /src-tauri/gen/

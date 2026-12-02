@@ -2,16 +2,18 @@
 //!
 //!   ombra-cli foto.jpg video.mp4 carpeta/ [--voz neutra|grave|aguda|robot|ninguna]
 //!                 [--efecto pixelar|desenfocar|negro] [--precision normal|alta]
-//!                 [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
+//!                 [--texto si|no] [--pitido pitido|silencio|ninguno] [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
 //!
 //! El idioma de los mensajes sale de --idioma, de OMBRA_IDIOMA o de LANG.
 
 use std::io::Write;
 use std::path::PathBuf;
 
+use ombra_motor::transcripcion::{buscar_modelo, Whisper};
+
 use ombra_motor::{
-    es_resultado, idioma_valido, modelo, procesar_archivo, tipo_de, tr, Control, Detector, Efecto, Fase, Opciones,
-    Precision, PresetVoz, Tipo,
+    es_resultado, idioma_valido, modelo, procesar_archivo, tipo_de, tr, Control, Detector, Detectores, Efecto, Fase,
+    Opciones, Pitido, Precision, PresetVoz, Tipo, Transcriptor,
 };
 
 fn idioma_del_sistema() -> &'static str {
@@ -28,6 +30,7 @@ fn idioma_del_sistema() -> &'static str {
 fn nombre_fase(idioma: &str, f: Fase) -> &'static str {
     match f {
         Fase::Analizando => tr(idioma, "cares", "caras", "faces"),
+        Fase::Transcribiendo => tr(idioma, "transcrivint", "transcribiendo", "transcribing"),
         Fase::Revision => tr(idioma, "revisió", "revisión", "review"),
         Fase::Voz => tr(idioma, "veu", "voz", "voice"),
         Fase::Guardando => tr(idioma, "desant", "guardando", "saving"),
@@ -68,6 +71,16 @@ fn main() {
                 op.precision =
                     Precision::desde(&valor("--precision")).unwrap_or_else(|| no_valido(idioma, "--precision"))
             }
+            "--texto" => {
+                op.texto = match valor("--texto").as_str() {
+                    "si" | "sí" | "yes" | "1" => true,
+                    "no" | "0" => false,
+                    _ => no_valido(idioma, "--texto"),
+                }
+            }
+            "--pitido" => {
+                op.pitido = Pitido::desde(&valor("--pitido")).unwrap_or_else(|| no_valido(idioma, "--pitido"))
+            }
             "--salida" => op.carpeta_salida = Some(PathBuf::from(valor("--salida"))),
             "--confianza" => {
                 op.confianza = valor("--confianza").parse().unwrap_or_else(|_| no_valido(idioma, "--confianza"))
@@ -95,22 +108,50 @@ fn main() {
         salir(idioma, "");
     }
 
-    let mut detector: Option<Box<dyn Detector>> = None;
+    let mut caras: Option<Box<dyn Detector>> = None;
+    let mut texto: Option<Box<dyn Detector>> = None;
+    let mut whisper: Option<Option<Whisper>> = None;
     let total = archivos.len();
     let mut errores = 0;
     for (i, ruta) in archivos.iter().enumerate() {
         println!("[{}/{}] {}", i + 1, total, ruta.display());
-        if tipo_de(ruta) != Some(Tipo::Audio) && detector.is_none() {
+        if tipo_de(ruta) != Some(Tipo::Audio) && caras.is_none() {
             match modelo::crear_yunet(op.confianza) {
-                Ok(d) => detector = Some(Box::new(d)),
+                Ok(d) => caras = Some(Box::new(d)),
                 Err(e) => salir(idioma, &e.mensaje(idioma)),
             }
+            if op.texto {
+                match modelo::crear_texto() {
+                    Ok(d) => texto = Some(Box::new(d)),
+                    Err(e) => salir(idioma, &e.mensaje(idioma)),
+                }
+            }
         }
+        if tipo_de(ruta) != Some(Tipo::Imagen) && op.pitido != Pitido::Ninguno && whisper.is_none() {
+            whisper = Some(match buscar_modelo().map(|m| Whisper::cargar(&m)) {
+                Some(Ok(w)) => Some(w),
+                Some(Err(e)) => salir(idioma, &e.mensaje(idioma)),
+                None => {
+                    eprintln!(
+                        "{}",
+                        tr(
+                            idioma,
+                            "Avís: no s'ha trobat el model de Whisper; no es taparan les dades personals dites en veu alta.",
+                            "Aviso: no se encuentra el modelo de Whisper; no se pitarán datos personales dichos en voz alta.",
+                            "Warning: the Whisper model was not found; spoken personal data will not be bleeped.",
+                        )
+                    );
+                    None
+                }
+            });
+        }
+        let voz = whisper.as_ref().and_then(|w| w.as_ref()).map(|w| w as &dyn Transcriptor);
+        let detectores = Detectores { caras: caras.as_deref(), texto: texto.as_deref(), voz };
         let mut emitir = |p: ombra_motor::Progreso| {
             print!("\r   {:<10} {:>3} %   ", nombre_fase(idioma, p.fase), (p.avance * 100.0).round());
             let _ = std::io::stdout().flush();
         };
-        match procesar_archivo(ruta, &op, detector.as_deref(), &mut emitir, &Control::new()) {
+        match procesar_archivo(ruta, &op, &detectores, &mut emitir, &Control::new()) {
             Ok(s) => println!("\n   -> {}", s.display()),
             Err(e) => {
                 errores += 1;
@@ -137,6 +178,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --voz neutra|grave|aguda|robot|ninguna   canvi de veu (per defecte: neutra)\n\
              \x20 --efecto pixelar|desenfocar|negro        com es tapen les cares (per defecte: pixelar)\n\
              \x20 --precision normal|alta                  alta = troba cares petites en vídeos (més lent)\n\
+             \x20 --texto si|no                            tapar també el text: matrícules, cartells... (per defecte: si)\n\
+             \x20 --pitido pitido|silencio|ninguno         dades personals dites en veu alta (per defecte: pitido)\n\
              \x20 --salida CARPETA                         on es desa (per defecte: al costat de l'original)\n\
              \x20 --confianza 0.45                         més baix = troba més cares\n\
              \x20 --idioma ca|es|en                        idioma dels missatges",
@@ -144,6 +187,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --voz neutra|grave|aguda|robot|ninguna   cambio de voz (por defecto: neutra)\n\
              \x20 --efecto pixelar|desenfocar|negro        cómo se tapan las caras (por defecto: pixelar)\n\
              \x20 --precision normal|alta                  alta = encuentra caras pequeñas en vídeos (más lento)\n\
+             \x20 --texto si|no                            tapar también el texto: matrículas, carteles... (por defecto: si)\n\
+             \x20 --pitido pitido|silencio|ninguno         datos personales dichos en voz alta (por defecto: pitido)\n\
              \x20 --salida CARPETA                         dónde se guarda (por defecto: junto al original)\n\
              \x20 --confianza 0.45                         más bajo = encuentra más caras\n\
              \x20 --idioma ca|es|en                        idioma de los mensajes",
@@ -151,6 +196,8 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --voz neutra|grave|aguda|robot|ninguna   voice change (default: neutra = another person)\n\
              \x20 --efecto pixelar|desenfocar|negro        how faces are covered (default: pixelar = pixelate)\n\
              \x20 --precision normal|alta                  alta = finds small faces in videos (slower)\n\
+             \x20 --texto si|no                            also cover text: licence plates, signs... (default: si)\n\
+             \x20 --pitido pitido|silencio|ninguno         spoken personal data: bleep, silence or none (default: pitido)\n\
              \x20 --salida FOLDER                          where to save (default: next to the original)\n\
              \x20 --confianza 0.45                         lower = finds more faces\n\
              \x20 --idioma ca|es|en                        message language",

@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use crate::transcripcion::{Pitido, Transcriptor};
+
 /// Imagen RGB de 8 bits, píxeles seguidos fila a fila.
 #[derive(Clone)]
 pub struct Imagen {
@@ -87,6 +89,10 @@ pub struct Opciones {
     pub carpeta_salida: Option<PathBuf>,
     /// 0..1: más bajo encuentra más caras (y algún falso positivo)
     pub confianza: f32,
+    /// buscar y tapar también texto (matrículas, carteles, documentos...)
+    pub texto: bool,
+    /// cómo se tapan los datos personales dichos en voz alta (o no se buscan)
+    pub pitido: Pitido,
 }
 
 impl Default for Opciones {
@@ -97,6 +103,8 @@ impl Default for Opciones {
             precision: Precision::Normal,
             carpeta_salida: None,
             confianza: 0.45,
+            texto: true,
+            pitido: Pitido::Pitido,
         }
     }
 }
@@ -104,6 +112,8 @@ impl Default for Opciones {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fase {
     Analizando,
+    /// pasando la voz a texto para encontrar datos personales
+    Transcribiendo,
     /// analizado: esperando a que alguien revise qué se tapa
     Revision,
     Voz,
@@ -117,6 +127,7 @@ impl Fase {
     pub fn como_texto(self) -> &'static str {
         match self {
             Fase::Analizando => "analizando",
+            Fase::Transcribiendo => "transcribiendo",
             Fase::Revision => "revision",
             Fase::Voz => "voz",
             Fase::Guardando => "guardando",
@@ -133,16 +144,22 @@ pub struct Progreso {
     /// 0..1 dentro de la fase actual
     pub avance: f32,
     pub caras: Option<usize>,
+    /// palabras que se pitan (al terminar)
+    pub palabras: Option<usize>,
     pub salida: Option<PathBuf>,
     pub mensaje: Option<String>,
 }
 
 impl Progreso {
     pub fn nuevo(fase: Fase, avance: f32) -> Self {
-        Self { fase, avance, caras: None, salida: None, mensaje: None }
+        Self { fase, avance, caras: None, palabras: None, salida: None, mensaje: None }
     }
     pub fn con_caras(mut self, n: usize) -> Self {
         self.caras = Some(n);
+        self
+    }
+    pub fn con_palabras(mut self, n: usize) -> Self {
+        self.palabras = Some(n);
         self
     }
 }
@@ -258,6 +275,21 @@ pub type Resultado<T> = Result<T, Error>;
 /// Algo que encuentra caras. Tiene que poder usarse desde varios hilos.
 pub trait Detector: Send + Sync {
     fn detectar(&self, img: &Imagen, alta: bool) -> Resultado<Vec<Cara>>;
+}
+
+/// Los detectores que se usan al analizar. Los que falten no se usan
+/// (p. ej. un audio no necesita ninguno).
+#[derive(Clone, Copy, Default)]
+pub struct Detectores<'a> {
+    pub caras: Option<&'a dyn Detector>,
+    pub texto: Option<&'a dyn Detector>,
+    pub voz: Option<&'a dyn Transcriptor>,
+}
+
+impl<'a> Detectores<'a> {
+    pub fn caras(caras: &'a dyn Detector) -> Self {
+        Self { caras: Some(caras), ..Self::default() }
+    }
 }
 
 /// Permite cancelar un trabajo desde otro hilo.

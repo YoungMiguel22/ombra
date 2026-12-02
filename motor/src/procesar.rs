@@ -1,5 +1,6 @@
-//! Anonimiza un archivo de principio a fin: fotos (caras), vídeos (caras que
-//! se siguen + voz) y audios (voz). Se hace en dos pasos, `analizar` y
+//! Anonimiza un archivo de principio a fin: fotos (caras y texto), vídeos
+//! (caras y texto que se siguen + voz) y audios (voz). En vídeos y audios,
+//! además, se pitan los datos personales dichos en voz alta. Se hace en dos pasos, `analizar` y
 //! `guardar`, para poder revisar entre medias qué se tapa (ver `revision.rs`).
 //! El resultado se guarda como `nombre_anonimo.ext`, sin metadatos
 //! (ubicación GPS, móvil, fecha...).
@@ -9,12 +10,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::ffmpeg::{self, AudioSalida, Codificador, LectorFotogramas};
-use crate::imagen::{bloques_para, miniatura, tapar};
-use crate::revision::{Analisis, CaraHallada, Plan};
-use crate::seguimiento::Seguidor;
+use crate::imagen::{miniatura, tapar_zona};
+use crate::revision::{Analisis, Clase, Hallazgo, Plan};
+use crate::seguimiento::{Seguidor, RELLENO};
 use crate::tipos::{
-    Caja, Cara, Control, Detector, Error, Fase, Imagen, Opciones, Precision, PresetVoz, Progreso, Resultado,
+    Caja, Cara, Control, Detectores, Error, Fase, Imagen, Opciones, Precision, PresetVoz, Progreso, Resultado,
 };
+use crate::transcripcion::{pitar, Palabra, Pitido, FRECUENCIA_WHISPER};
 use crate::voz::{anonimizar, FRECUENCIA_VOZ};
 
 pub const EXT_IMAGEN: &[&str] = &["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"];
@@ -93,29 +95,76 @@ impl<'a> Avisador<'a> {
 pub fn procesar_archivo(
     ruta: &Path,
     op: &Opciones,
-    detector: Option<&dyn Detector>,
+    detectores: &Detectores,
     emitir: &mut dyn FnMut(Progreso),
     control: &Control,
 ) -> Resultado<PathBuf> {
-    let analisis = analizar(ruta, op, detector, emitir, control)?;
+    let analisis = analizar(ruta, op, detectores, emitir, control)?;
     guardar(ruta, &analisis, &Plan::default(), op, emitir, control)
 }
 
-/// Paso 1: busca las caras (en vídeos, siguiéndolas) sin guardar nada.
+/// Paso 1: busca las caras y el texto (en vídeos, siguiéndolos) sin guardar nada.
 pub fn analizar(
     ruta: &Path,
     op: &Opciones,
-    detector: Option<&dyn Detector>,
+    detectores: &Detectores,
     emitir: &mut dyn FnMut(Progreso),
     control: &Control,
 ) -> Resultado<Analisis> {
     let mut av = Avisador::new(emitir);
     match tipo_de(ruta) {
-        Some(Tipo::Imagen) => crate::foto::analizar_foto(ruta, detector.ok_or("falta el detector")?, &mut av, control),
-        Some(Tipo::Video) => analizar_video(ruta, op, detector.ok_or("falta el detector")?, &mut av, control),
-        Some(Tipo::Audio) => Ok(Analisis::solo_audio()),
+        Some(Tipo::Imagen) => crate::foto::analizar_foto(ruta, op, detectores, &mut av, control),
+        Some(Tipo::Video) => analizar_video(ruta, op, detectores, &mut av, control),
+        Some(Tipo::Audio) => analizar_audio(ruta, op, detectores, &mut av, control),
         None => Err(Error::Formato),
     }
+}
+
+/// Pasa la voz a texto para encontrar datos personales dichos en voz alta.
+fn transcribir(
+    ruta: &Path,
+    op: &Opciones,
+    detectores: &Detectores,
+    av: &mut Avisador,
+    control: &Control,
+) -> Resultado<(Vec<Palabra>, Option<String>)> {
+    let Some(t) = detectores.voz.filter(|_| op.pitido != Pitido::Ninguno) else {
+        return Ok((Vec::new(), None));
+    };
+    av.avisar(Progreso::nuevo(Fase::Transcribiendo, 0.0));
+    let x = ffmpeg::audio_mono(ruta, FRECUENCIA_WHISPER)?;
+    control.comprobar()?;
+    t.transcribir(&x, &mut |f| av.avisar(Progreso::nuevo(Fase::Transcribiendo, f)), control)
+}
+
+fn analizar_audio(
+    ruta: &Path,
+    op: &Opciones,
+    detectores: &Detectores,
+    av: &mut Avisador,
+    control: &Control,
+) -> Resultado<Analisis> {
+    let (palabras, idioma_voz) = transcribir(ruta, op, detectores, av, control)?;
+    Ok(Analisis { palabras, idioma_voz, ..Analisis::solo_audio() })
+}
+
+/// La voz anonimizada y con los datos personales pitados (mono, `FRECUENCIA_VOZ`).
+fn voz_final(
+    ruta: &Path,
+    a: &Analisis,
+    plan: &Plan,
+    op: &Opciones,
+    av: &mut Avisador,
+    control: &Control,
+) -> Resultado<Vec<f32>> {
+    av.avisar(Progreso::nuevo(Fase::Voz, 0.0));
+    let x = ffmpeg::audio_mono(ruta, FRECUENCIA_VOZ)?;
+    control.comprobar()?;
+    let mut y =
+        anonimizar(&x, FRECUENCIA_VOZ, op.voz, semilla(), &mut |f| av.avisar(Progreso::nuevo(Fase::Voz, f * 0.95)));
+    pitar(&mut y, FRECUENCIA_VOZ, &a.tramos_pitido(plan), op.pitido);
+    control.comprobar()?;
+    Ok(y)
 }
 
 /// Paso 2: tapa lo que diga el plan, cambia la voz y guarda el resultado.
@@ -139,7 +188,7 @@ pub fn guardar(
         Tipo::Audio => {
             // un vídeo sin imagen se guarda como audio
             let ext = (tipo_de(ruta) == Some(Tipo::Video)).then_some("m4a");
-            procesar_audio(ruta, &op, &mut av, control, ext)
+            guardar_audio(ruta, analisis, plan, &op, &mut av, control, ext)
         }
     }
 }
@@ -150,14 +199,16 @@ pub fn guardar(
 fn analizar_video(
     ruta: &Path,
     op: &Opciones,
-    det: &dyn Detector,
+    detectores: &Detectores,
     av: &mut Avisador,
     control: &Control,
 ) -> Resultado<Analisis> {
+    let det = detectores.caras.ok_or("falta el detector de caras")?;
+    let det_texto = detectores.texto.filter(|_| op.texto);
     let info = ffmpeg::informacion(ruta)?;
     let Some(v) = info.video.clone() else {
         // vídeo sin imagen (p. ej. un .mp4 solo de audio)
-        return Ok(Analisis::solo_audio());
+        return analizar_audio(ruta, op, detectores, av, control);
     };
     let (w, h) = (v.w, v.h);
     let esc = (LADO_ANALISIS as f32 / w.max(h) as f32).min(1.0);
@@ -169,6 +220,10 @@ fn analizar_video(
     let hilos = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
     let alta = op.precision == Precision::Alta;
     let mut seguidor = Seguidor::new();
+    // el texto se busca unas dos veces por segundo (es más lento) y el
+    // seguimiento rellena el resto; ids aparte para no chocar con las caras
+    let paso_texto = ((v.fps_num / 2.0).round() as usize).clamp(1, 20);
+    let mut seguidor_texto = Seguidor::con(1_000_000, paso_texto + RELLENO, 1);
     // por cada cara, su mejor recorte (el más grande y claro)
     let mut minis: HashMap<u32, (f32, Imagen)> = HashMap::new();
     let mut lector = LectorFotogramas::abrir(ruta, &v.fps, wa, ha)?;
@@ -186,22 +241,46 @@ fn analizar_video(
         if lote.is_empty() {
             break;
         }
-        let resultados: Vec<Resultado<Vec<Cara>>> = std::thread::scope(|s| {
+        // (caras, texto si toca en este fotograma)
+        type Encontrado = Resultado<(Vec<Cara>, Option<Vec<Cara>>)>;
+        let primero = n;
+        let resultados: Vec<Encontrado> = std::thread::scope(|s| {
+            let trozo = lote.len().div_ceil(hilos);
             let trozos: Vec<_> = lote
-                .chunks(lote.len().div_ceil(hilos))
-                .map(|trozo| s.spawn(move || trozo.iter().map(|im| det.detectar(im, alta)).collect::<Vec<_>>()))
+                .chunks(trozo)
+                .enumerate()
+                .map(|(t, ims)| {
+                    s.spawn(move || {
+                        ims.iter()
+                            .enumerate()
+                            .map(|(k, im)| {
+                                let f = primero + t * trozo + k;
+                                let caras = det.detectar(im, alta)?;
+                                let texto = match det_texto {
+                                    Some(dt) if f % paso_texto == 0 => Some(dt.detectar(im, alta)?),
+                                    _ => None,
+                                };
+                                Ok((caras, texto))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
                 .collect();
             trozos.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
         });
         if resultados.len() != lote.len() {
             return Err(Error::Otro("analizar".into()));
         }
+        let original = |c: &Cara| [c.caja[0] * kx, c.caja[1] * ky, c.caja[2] * kx, c.caja[3] * ky];
         for (r, im) in resultados.into_iter().zip(&lote) {
-            let caras = r?;
-            let cajas: Vec<Caja> =
-                caras.iter().map(|c| [c.caja[0] * kx, c.caja[1] * ky, c.caja[2] * kx, c.caja[3] * ky]).collect();
-            let ids = seguidor.actualizar(n, &cajas);
-            for (c, id) in caras.iter().zip(ids) {
+            let (caras, texto) = r?;
+            let ids = seguidor.actualizar(n, &caras.iter().map(original).collect::<Vec<Caja>>());
+            let mut vistos: Vec<(u32, &Cara)> = ids.into_iter().zip(&caras).collect();
+            if let Some(texto) = &texto {
+                let ids = seguidor_texto.actualizar(n, &texto.iter().map(original).collect::<Vec<Caja>>());
+                vistos.extend(ids.into_iter().zip(texto));
+            }
+            for (id, c) in vistos {
                 let nota = (c.caja[2] - c.caja[0]) * (c.caja[3] - c.caja[1]) * c.puntuacion;
                 if minis.get(&id).is_none_or(|(mejor, _)| nota > mejor * 1.15) {
                     if let Some(m) = miniatura(im, c.caja, LADO_MINIATURA) {
@@ -218,10 +297,13 @@ fn analizar_video(
     }
     drop(lector);
     control.comprobar()?;
-    let caras = seguidor
-        .pistas_completas(n)
-        .into_iter()
-        .map(|(id, cajas)| CaraHallada { id, cajas, miniatura: minis.remove(&id).map(|(_, m)| m) })
+    let (palabras, idioma_voz) =
+        if info.audio { transcribir(ruta, op, detectores, av, control)? } else { (Vec::new(), None) };
+    let caras = seguidor.pistas_completas(n).into_iter().map(|p| (Clase::Cara, p));
+    let textos = seguidor_texto.pistas_completas(n).into_iter().map(|p| (Clase::Texto, p));
+    let hallazgos = caras
+        .chain(textos)
+        .map(|(clase, (id, cajas))| Hallazgo { id, clase, cajas, miniatura: minis.remove(&id).map(|(_, m)| m) })
         .collect();
     Ok(Analisis {
         tipo: Tipo::Video,
@@ -229,7 +311,9 @@ fn analizar_video(
         h,
         fotogramas: n,
         fps: v.fps_num,
-        caras,
+        hallazgos,
+        palabras,
+        idioma_voz,
         fps_texto: v.fps.clone(),
         audio: info.audio,
         imagen: None,
@@ -251,15 +335,13 @@ fn guardar_video(
     let tmp = std::env::temp_dir().join(format!("ombra-{}-{}", std::process::id(), nanos()));
     std::fs::create_dir_all(&tmp)?;
     let _limpiar = BorrarAlSalir(tmp.clone());
+    let pitadas = if op.pitido == Pitido::Ninguno { 0 } else { a.palabras_pitadas(plan).len() };
     let audio = if !a.audio {
         AudioSalida::Ninguno
-    } else if op.voz == PresetVoz::Ninguna {
+    } else if op.voz == PresetVoz::Ninguna && pitadas == 0 {
         AudioSalida::Original(ruta.to_path_buf())
     } else {
-        av.avisar(Progreso::nuevo(Fase::Voz, 0.0));
-        let x = ffmpeg::audio_mono(ruta, FRECUENCIA_VOZ)?;
-        control.comprobar()?;
-        let y = anonimizar(&x, FRECUENCIA_VOZ, op.voz, semilla(), &mut |f| av.avisar(Progreso::nuevo(Fase::Voz, f)));
+        let y = voz_final(ruta, a, plan, op, av, control)?;
         let r = tmp.join("voz.f32");
         std::fs::write(&r, ffmpeg::a_bytes(&y))?;
         AudioSalida::Crudo { ruta: r, sr: FRECUENCIA_VOZ }
@@ -277,8 +359,8 @@ fn guardar_video(
         while let Some(datos) = lector.siguiente()? {
             control.comprobar()?;
             let mut im = Imagen { data: datos, w, h };
-            for c in a.cajas_en(f, plan) {
-                tapar(&mut im, c, op.efecto, bloques_para(c));
+            for (c, forma) in a.cajas_en(f, plan) {
+                tapar_zona(&mut im, c, forma, op.efecto, 1.0);
             }
             cod.escribir(&im.data)?;
             f += 1;
@@ -294,7 +376,7 @@ fn guardar_video(
         return Err(e);
     }
     std::fs::rename(&parcial, &destino)?;
-    let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_caras(tapadas);
+    let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_caras(tapadas).con_palabras(pitadas);
     fin.salida = Some(destino.clone());
     av.avisar(fin);
     Ok(destino)
@@ -303,25 +385,24 @@ fn guardar_video(
 // ---------------------------------------------------------------------------
 // Audios
 // ---------------------------------------------------------------------------
-fn procesar_audio(
+fn guardar_audio(
     ruta: &Path,
+    a: &Analisis,
+    plan: &Plan,
     op: &Opciones,
     av: &mut Avisador,
     control: &Control,
     ext_forzada: Option<&str>,
 ) -> Resultado<PathBuf> {
-    av.avisar(Progreso::nuevo(Fase::Voz, 0.0));
-    let x = ffmpeg::audio_mono(ruta, FRECUENCIA_VOZ)?;
-    control.comprobar()?;
-    let y = anonimizar(&x, FRECUENCIA_VOZ, op.voz, semilla(), &mut |f| av.avisar(Progreso::nuevo(Fase::Voz, f * 0.95)));
-    control.comprobar()?;
+    let y = voz_final(ruta, a, plan, op, av, control)?;
+    let pitadas = if op.pitido == Pitido::Ninguno { 0 } else { a.palabras_pitadas(plan).len() };
     let ext = ext_forzada.map(str::to_string).unwrap_or_else(|| extension(ruta));
     let ext_salida =
         if ["wav", "mp3", "flac", "ogg", "opus", "m4a"].contains(&ext.as_str()) { ext } else { "m4a".into() };
     let destino = ruta_salida(ruta, op.carpeta_salida.as_deref(), &ext_salida)?;
     av.avisar(Progreso::nuevo(Fase::Guardando, 0.97));
     ffmpeg::guardar_audio(&destino, &y, FRECUENCIA_VOZ)?;
-    let mut fin = Progreso::nuevo(Fase::Listo, 1.0);
+    let mut fin = Progreso::nuevo(Fase::Listo, 1.0).con_palabras(pitadas);
     fin.salida = Some(destino.clone());
     av.avisar(fin);
     Ok(destino)

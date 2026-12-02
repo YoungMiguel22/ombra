@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Descarga lo que no va en el repositorio:
 #   - el modelo de caras YuNet (OpenCV Zoo, MIT) -> modelos/
+#   - el modelo de texto PP-OCRv3 (OpenCV Zoo, Apache 2.0) -> modelos/
+#   - el modelo de voz Whisper base (whisper.cpp, MIT)  -> modelos/
 #   - ffmpeg para el sistema indicado            -> src-tauri/binaries/
 # Uso: bash scripts/preparar.sh [triple de Rust]   (por defecto, el de este equipo)
 set -euo pipefail
@@ -9,14 +11,26 @@ cd "$(dirname "$0")/.."
 TRIPLE="${1:-$(rustc -vV | sed -n 's/^host: //p')}"
 mkdir -p modelos src-tauri/binaries
 
-MODELO=modelos/face_detection_yunet_2023mar.onnx
-ZOO=opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
 tam() { wc -c <"$1" | tr -d ' '; }
-if [ ! -f "$MODELO" ] || [ "$(tam "$MODELO")" -lt 100000 ]; then
-  echo "Descargando modelo de caras..."
-  curl -fL --retry 3 -o "$MODELO" "https://media.githubusercontent.com/media/$ZOO" ||
-    curl -fL --retry 3 -o "$MODELO" "https://github.com/${ZOO/\/main\//\/raw\/main\/}"
-  [ "$(tam "$MODELO")" -ge 100000 ] || { echo "El modelo descargado no es válido"; exit 1; }
+# descarga un modelo de OpenCV Zoo: modelo <carpeta del zoo> <archivo>
+modelo() {
+  local destino="modelos/$2" zoo="opencv/opencv_zoo/main/models/$1/$2"
+  if [ ! -f "$destino" ] || [ "$(tam "$destino")" -lt 100000 ]; then
+    echo "Descargando $2..."
+    curl -fL --retry 3 -o "$destino" "https://media.githubusercontent.com/media/$zoo" ||
+      curl -fL --retry 3 -o "$destino" "https://github.com/${zoo/\/main\//\/raw\/main\/}"
+    [ "$(tam "$destino")" -ge 100000 ] || { echo "El modelo $2 descargado no es válido"; exit 1; }
+  fi
+}
+modelo face_detection_yunet face_detection_yunet_2023mar.onnx
+modelo text_detection_ppocr text_detection_en_ppocrv3_2023may.onnx
+
+# modelo de voz Whisper "base" cuantizado (whisper.cpp, MIT)
+WHISPER=modelos/ggml-base-q8_0.bin
+if [ ! -f "$WHISPER" ] || [ "$(tam "$WHISPER")" -lt 50000000 ]; then
+  echo "Descargando modelo de voz (Whisper, ~80 MB)..."
+  curl -fL --retry 3 -o "$WHISPER" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin"
+  [ "$(tam "$WHISPER")" -ge 50000000 ] || { echo "El modelo de voz descargado no es válido"; exit 1; }
 fi
 
 case "$TRIPLE" in
@@ -41,4 +55,4 @@ if [ ! -s "$DESTINO" ]; then
   chmod +x "$DESTINO"
   rm -rf "$TMP"
 fi
-echo "Listo: $MODELO y $DESTINO"
+echo "Listo: modelos/ y $DESTINO"

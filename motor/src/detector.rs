@@ -15,7 +15,7 @@ const PASOS: [usize; 3] = [8, 16, 32];
 
 /// Salida del modelo: (forma, datos) de cada tensor.
 pub type Salidas = Vec<(Vec<usize>, Vec<f32>)>;
-/// Ejecuta el modelo sobre un tensor BGR [1, 3, 640, 640].
+/// Ejecuta un modelo sobre su tensor de entrada (p. ej. BGR [1, 3, 640, 640]).
 pub type Ejecutor = Box<dyn Fn(Vec<f32>) -> Resultado<Salidas> + Send + Sync>;
 
 pub struct DetectorYuNet {
@@ -118,7 +118,12 @@ pub fn decodificar(salidas: &Salidas, umbral: f32, esc: f32, dx: f32, dy: f32) -
 
 /// Mosaicos de ~640 px con un 25 % de solape que cubren la imagen: [x, y, w, h].
 pub fn mosaicos(w: usize, h: usize) -> Vec<[usize; 4]> {
-    let lado = LADO.min(w).min(h);
+    mosaicos_de(w, h, LADO)
+}
+
+/// Mosaicos cuadrados de `lado` px con un 25 % de solape que cubren la imagen.
+pub fn mosaicos_de(w: usize, h: usize, lado: usize) -> Vec<[usize; 4]> {
+    let lado = lado.min(w).min(h);
     let paso = (lado * 3 / 4).max(1);
     let posiciones = |total: usize| {
         let mut v = Vec::new();
