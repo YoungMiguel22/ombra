@@ -162,8 +162,8 @@ covered with a bleep or with silence, after the voice change.
 ## Development
 
 You need [Rust](https://rustup.rs), the Tauri CLI (`cargo install tauri-cli --version "^2"`) and
-[CMake](https://cmake.org) with a C++ compiler (to build whisper.cpp; on Windows, the Visual Studio
-Build Tools that Rust already uses).
+[CMake](https://cmake.org), a C++ compiler and [LLVM/Clang](https://releases.llvm.org) (to build
+whisper.cpp; on Windows, the C++ compiler is the Visual Studio Build Tools that Rust already uses).
 On Linux, also the [Tauri dependencies](https://tauri.app/start/prerequisites/)
 (`libwebkit2gtk-4.1-dev` and friends).
 

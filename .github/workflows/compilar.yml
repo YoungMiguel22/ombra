@@ -35,6 +35,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # whisper.cpp genera sus bindings con libclang (LLVM ya viene en el runner de Windows)
+      - name: Ruta de libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> "$GITHUB_ENV"
+
       - uses: Swatinem/rust-cache@v2
 
       - name: Descargar modelos (caras, texto y voz) y ffmpeg

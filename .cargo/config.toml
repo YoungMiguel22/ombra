@@ -1,9 +1,6 @@
 # Opciones de compilación de whisper.cpp (transcripción de voz):
-# - GGML_NATIVE=OFF: el ejecutable funciona en cualquier CPU con AVX2 (2013 en
-#   adelante), no solo en la del equipo que compila (los instaladores se hacen
-#   en GitHub Actions).
-# - WHISPER_DONT_GENERATE_BINDINGS: usa los bindings que trae whisper-rs-sys,
-#   así no hace falta libclang para compilar.
+# GGML_NATIVE=OFF: el ejecutable funciona en cualquier CPU con AVX2 (2013 en
+# adelante), no solo en la del equipo que compila (los instaladores se hacen
+# en GitHub Actions).
 [env]
 GGML_NATIVE = "OFF"
-WHISPER_DONT_GENERATE_BINDINGS = "1"

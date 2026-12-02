@@ -160,8 +160,9 @@ canviar la veu.
 ## Desenvolupament
 
 Necessites [Rust](https://rustup.rs), la CLI de Tauri (`cargo install tauri-cli --version "^2"`) i
-[CMake](https://cmake.org) amb un compilador de C++ (per compilar whisper.cpp; a Windows, les
-Build Tools de Visual Studio que ja fa servir Rust).
+[CMake](https://cmake.org), un compilador de C++ i [LLVM/Clang](https://releases.llvm.org) (per
+compilar whisper.cpp; a Windows, el compilador de C++ són les Build Tools de Visual Studio que ja
+fa servir Rust).
 A Linux, a més, les [dependències de Tauri](https://tauri.app/start/prerequisites/)
 (`libwebkit2gtk-4.1-dev` i companyia).
 
