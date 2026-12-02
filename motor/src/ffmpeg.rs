@@ -27,6 +27,27 @@ pub fn ruta_ffmpeg() -> PathBuf {
     PathBuf::from("ffmpeg")
 }
 
+/// ffprobe (lee la información de los archivos): `OMBRA_FFPROBE`, junto al
+/// programa como `ombra-ffprobe`, junto a ffmpeg o el del sistema.
+pub fn ruta_ffprobe() -> PathBuf {
+    if let Some(p) = std::env::var_os("OMBRA_FFPROBE") {
+        return PathBuf::from(p);
+    }
+    let sufijo = std::env::consts::EXE_SUFFIX;
+    let mut sitios = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            sitios.push(dir.join(format!("ombra-ffprobe{sufijo}")));
+        }
+    }
+    // junto al ffmpeg que se usa (p. ej. OMBRA_FFMPEG=.../ombra-ffmpeg-<triple>)
+    let ffmpeg = ruta_ffmpeg();
+    if let (Some(dir), Some(nombre)) = (ffmpeg.parent(), ffmpeg.file_name().and_then(|n| n.to_str())) {
+        sitios.push(dir.join(nombre.replacen("ffmpeg", "ffprobe", 1)));
+    }
+    sitios.into_iter().find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("ffprobe"))
+}
+
 /// Comando ffmpeg que no abre ventanas de consola en Windows.
 pub fn comando() -> Command {
     #[allow(unused_mut)]
@@ -120,7 +141,90 @@ pub struct InfoMedio {
     pub subtitulos: usize,
 }
 
+/// Información del archivo: con ffprobe (JSON) y, si no está o falla, leyendo
+/// lo que escribe `ffmpeg -i`.
 pub fn informacion(ruta: &Path) -> Resultado<InfoMedio> {
+    if let Some(info) = informacion_ffprobe(ruta) {
+        return Ok(info);
+    }
+    informacion_texto(ruta)
+}
+
+fn informacion_ffprobe(ruta: &Path) -> Option<InfoMedio> {
+    #[allow(unused_mut)]
+    let mut c = Command::new(ruta_ffprobe());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = c
+        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .arg(ruta)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let info = analizar_ffprobe(&String::from_utf8_lossy(&out.stdout))?;
+    (info.video.is_some() || info.audio).then_some(info)
+}
+
+/// Interpreta el JSON de `ffprobe -show_format -show_streams` (separado para poder probarlo).
+pub fn analizar_ffprobe(json: &str) -> Option<InfoMedio> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let num = |x: &serde_json::Value| -> Option<f64> { x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse().ok())) };
+    // "30000/1001" -> 29.97
+    let fraccion = |s: &str| -> Option<f64> {
+        let (a, b) = s.split_once('/').unwrap_or((s, "1"));
+        let (a, b): (f64, f64) = (a.parse().ok()?, b.parse().ok()?);
+        (a > 0.0 && b > 0.0).then_some(a / b)
+    };
+    let mut duracion = num(&v["format"]["duration"]).unwrap_or(0.0);
+    let (mut pistas_audio, mut subtitulos) = (0, 0);
+    let mut video = None;
+    for st in v["streams"].as_array()? {
+        match st["codec_type"].as_str() {
+            Some("audio") => pistas_audio += 1,
+            Some("subtitle") => subtitulos += 1,
+            Some("video") if video.is_none() && st["disposition"]["attached_pic"].as_i64() != Some(1) => {
+                let (Some(mut w), Some(mut h)) = (st["width"].as_u64(), st["height"].as_u64()) else { continue };
+                // giro del móvil: "displaymatrix" (nuevo) o la etiqueta "rotate" (antiguo)
+                let giro = st["side_data_list"]
+                    .as_array()
+                    .and_then(|l| l.iter().find_map(|d| num(&d["rotation"])))
+                    .or_else(|| num(&st["tags"]["rotate"]))
+                    .unwrap_or(0.0);
+                if (giro.abs().round() as i64) % 180 == 90 {
+                    std::mem::swap(&mut w, &mut h);
+                }
+                let texto_fps = [&st["avg_frame_rate"], &st["r_frame_rate"]]
+                    .into_iter()
+                    .filter_map(|x| x.as_str())
+                    .find(|s| fraccion(s).is_some_and(|f| f > 0.0 && f < 1000.0));
+                let (fps, fps_num) = match texto_fps {
+                    Some(t) => (t.to_string(), fraccion(t).unwrap_or(30.0)),
+                    None => ("30".to_string(), 30.0),
+                };
+                if duracion <= 0.0 {
+                    duracion = num(&st["duration"]).unwrap_or(0.0);
+                }
+                let fotogramas = st["nb_frames"]
+                    .as_str()
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .filter(|n| *n > 0)
+                    .unwrap_or(((duracion * fps_num).round() as usize).max(1));
+                video = Some(InfoVideo { w: w as usize, h: h as usize, fps, fps_num, fotogramas });
+            }
+            _ => {}
+        }
+    }
+    Some(InfoMedio { video, audio: pistas_audio > 0, duracion, pistas_audio, subtitulos })
+}
+
+fn informacion_texto(ruta: &Path) -> Resultado<InfoMedio> {
     let out = comando()
         .arg("-hide_banner")
         .arg("-i")

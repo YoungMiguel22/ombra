@@ -3,7 +3,7 @@
 #   - el modelo de caras YuNet (OpenCV Zoo, MIT) -> modelos/
 #   - el modelo de texto PP-OCRv3 (OpenCV Zoo, Apache 2.0) -> modelos/
 #   - el modelo de voz Whisper base (whisper.cpp, MIT)  -> modelos/
-#   - ffmpeg para el sistema indicado            -> src-tauri/binaries/
+#   - ffmpeg y ffprobe para el sistema indicado -> src-tauri/binaries/
 # Uso: bash scripts/preparar.sh [triple de Rust]   (por defecto, el de este equipo)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,8 +40,11 @@ case "$TRIPLE" in
   *) echo "Sistema no soportado: $TRIPLE"; exit 1 ;;
 esac
 
+# ffmpeg y ffprobe completos de BtbN, para desarrollar sin compilar nada.
+# Los instaladores usan uno recortado (~18 MB): bash scripts/ffmpeg-minimo.sh
 DESTINO="src-tauri/binaries/ombra-ffmpeg-$TRIPLE$EXT"
-if [ ! -s "$DESTINO" ]; then
+DESTINO_PROBE="src-tauri/binaries/ombra-ffprobe-$TRIPLE$EXT"
+if [ ! -s "$DESTINO" ] || [ ! -s "$DESTINO_PROBE" ]; then
   echo "Descargando ffmpeg ($PAQUETE)..."
   TMP="$(mktemp -d)"
   curl -fL --retry 3 -o "$TMP/$PAQUETE" "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$PAQUETE"
@@ -49,10 +52,12 @@ if [ ! -s "$DESTINO" ]; then
     *.zip) (cd "$TMP" && (unzip -q "$PAQUETE" || 7z x -y "$PAQUETE" >/dev/null)) ;;
     *) tar -xJf "$TMP/$PAQUETE" -C "$TMP" ;;
   esac
-  BIN="$(find "$TMP" -type f -path "*/bin/ffmpeg$EXT" | head -n 1)"
-  [ -n "$BIN" ] || { echo "No se encontró ffmpeg dentro de $PAQUETE"; exit 1; }
-  cp "$BIN" "$DESTINO"
-  chmod +x "$DESTINO"
+  for prog in ffmpeg ffprobe; do
+    BIN="$(find "$TMP" -type f -path "*/bin/$prog$EXT" | head -n 1)"
+    [ -n "$BIN" ] || { echo "No se encontró $prog dentro de $PAQUETE"; exit 1; }
+    cp "$BIN" "src-tauri/binaries/ombra-$prog-$TRIPLE$EXT"
+    chmod +x "src-tauri/binaries/ombra-$prog-$TRIPLE$EXT"
+  done
   rm -rf "$TMP"
 fi
-echo "Listo: modelos/ y $DESTINO"
+echo "Listo: modelos/, $DESTINO y $DESTINO_PROBE"

@@ -25,17 +25,22 @@ if (-not (Test-Path $whisper) -or (Get-Item $whisper).Length -lt 50000000) {
   Invoke-WebRequest "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin" -OutFile $whisper
 }
 
+# ffmpeg y ffprobe completos de BtbN, para desarrollar sin compilar nada.
+# Los instaladores usan uno recortado (~18 MB), compilado con scripts/ffmpeg-minimo.sh en MSYS2.
 $triple = "x86_64-pc-windows-msvc"
 $destino = "src-tauri\binaries\ombra-ffmpeg-$triple.exe"
-if (-not (Test-Path $destino)) {
+$destinoProbe = "src-tauri\binaries\ombra-ffprobe-$triple.exe"
+if (-not (Test-Path $destino) -or -not (Test-Path $destinoProbe)) {
   Write-Host "Descargando ffmpeg..."
   $tmp = Join-Path $env:TEMP ("ombra-" + [guid]::NewGuid())
   New-Item -ItemType Directory $tmp | Out-Null
   $zip = Join-Path $tmp "ffmpeg.zip"
   Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
   Expand-Archive $zip -DestinationPath $tmp
-  $bin = Get-ChildItem $tmp -Recurse -Filter ffmpeg.exe | Where-Object { $_.Directory.Name -eq "bin" } | Select-Object -First 1
-  Copy-Item $bin.FullName $destino
+  foreach ($prog in "ffmpeg", "ffprobe") {
+    $bin = Get-ChildItem $tmp -Recurse -Filter "$prog.exe" | Where-Object { $_.Directory.Name -eq "bin" } | Select-Object -First 1
+    Copy-Item $bin.FullName "src-tauri\binaries\ombra-$prog-$triple.exe"
+  }
   Remove-Item $tmp -Recurse -Force
 }
-Write-Host "Listo: modelos\ y $destino"
+Write-Host "Listo: modelos\, $destino y $destinoProbe"

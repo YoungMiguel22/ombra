@@ -13,8 +13,9 @@ Ombra (llicència MIT) fa servir o es distribueix juntament amb aquests componen
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) i [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Executen el model de veu | MIT / Unlicense |
 | [image](https://github.com/image-rs/image) | Llegir i desar fotos | MIT / Apache 2.0 |
 | [Tauri](https://tauri.app) | Finestra de l'aplicació | MIT / Apache 2.0 |
-| [FFmpeg](https://ffmpeg.org/) (compilació de [BtbN](https://github.com/BtbN/FFmpeg-Builds)) | Llegir i desar vídeo i àudio | GPL v3 |
+| [FFmpeg](https://ffmpeg.org/) (compilació pròpia i retallada: `scripts/ffmpeg-minimo.sh`) | Llegir i desar vídeo i àudio (`ombra-ffmpeg`, `ombra-ffprobe`) | GPL v3 |
+| [x264](https://www.videolan.org/developers/x264.html), [LAME](https://lame.sourceforge.io/), [Opus](https://opus-codec.org/), [dav1d](https://code.videolan.org/videolan/dav1d) | Compilats dins de FFmpeg: H.264, MP3, Opus i AV1/AVIF | GPL v2 / LGPL / BSD / BSD |
 
 FFmpeg s'inclou com a programa independent (`ombra-ffmpeg`) i no s'enllaça amb el codi
 d'Ombra. El seu codi font està disponible a https://ffmpeg.org/download.html i a
-https://github.com/BtbN/FFmpeg-Builds.
+https://ffmpeg.org/releases/.

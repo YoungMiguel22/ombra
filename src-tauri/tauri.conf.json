@@ -43,7 +43,8 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/ombra-ffmpeg"
+      "binaries/ombra-ffmpeg",
+      "binaries/ombra-ffprobe"
     ],
     "resources": {
       "../modelos/ggml-base-q8_0.bin": "ombra-whisper.bin"

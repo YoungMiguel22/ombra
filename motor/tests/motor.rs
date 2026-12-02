@@ -395,38 +395,21 @@ fn manchas_de_texto_a_recuadros() {
 
 #[test]
 fn detector_de_texto_real_encuentra_una_matricula() {
-    // hace falta una fuente para escribir el texto con ffmpeg
-    let fuentes = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"];
-    let Some(fuente) = fuentes.iter().find(|f| std::path::Path::new(f).exists()) else {
-        eprintln!("sin fuente DejaVu: se salta la prueba");
-        return;
-    };
-    let d = carpeta("texto-real");
-    let ruta = d.join("matricula.png");
-    let filtro = format!(
-        "drawbox=x=380:y=470:w=420:h=110:color=white:t=fill,\
-         drawtext=fontfile={fuente}:text='4821 KLM':fontsize=78:fontcolor=black:x=410:y=485"
-    );
-    ff(&["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x6b8e9e:s=1280x720", "-vf", &filtro, "-frames:v", "1"]
-        .into_iter()
-        .chain([ruta.to_str().unwrap()])
-        .collect::<Vec<_>>());
-    let img = image::open(&ruta).unwrap().to_rgb8();
+    // 900x300 con una matrícula "4821 KLM" en x 210..590, y 135..195 aprox.
+    let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/datos/matricula.png")).unwrap().to_rgb8();
     let (w, h) = (img.width() as usize, img.height() as usize);
     let im = Imagen { data: img.into_raw(), w, h };
     let det = modelo::crear_texto().expect("no carga el modelo de texto");
     let cajas = det.detectar(&im, false).expect("el modelo de texto falla al ejecutarse");
     assert_eq!(cajas.len(), 1, "{cajas:?}");
+    let c = cajas[0].caja;
+    assert!(c[0] < 220.0 && c[2] > 580.0 && c[1] < 145.0 && c[3] > 190.0, "no cubre la matrícula: {c:?}");
     // a fondo (imagen entera + mosaicos) sigue siendo una sola matrícula
     let a_fondo = det.detectar(&im, true).unwrap();
     assert_eq!(a_fondo.len(), 1, "{a_fondo:?}");
-    let c = cajas[0].caja;
-    // la matrícula está escrita en x 410..790, y 485..545 aprox.
-    assert!(c[0] < 420.0 && c[2] > 780.0 && c[1] < 495.0 && c[3] > 540.0, "no cubre la matrícula: {c:?}");
     // y en una imagen gris no ve texto
     let gris = Imagen { data: vec![128; 800 * 600 * 3], w: 800, h: 600 };
     assert!(det.detectar(&gris, true).unwrap().is_empty());
-    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -620,4 +603,32 @@ fn la_calidad_reducida_ocupa_menos_que_la_alta() {
     let (alta, reducida) = (tam(Calidad::Alta), tam(Calidad::Reducida));
     assert!(reducida * 2 < alta, "alta {alta} B, reducida {reducida} B");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn ffprobe_lee_el_giro_las_pistas_y_los_subtitulos() {
+    let json = r#"{
+      "streams": [
+        { "codec_type": "video", "width": 1920, "height": 1080, "avg_frame_rate": "30000/1001",
+          "r_frame_rate": "30000/1001", "nb_frames": "300",
+          "side_data_list": [ { "side_data_type": "Display Matrix", "rotation": -90 } ] },
+        { "codec_type": "audio" },
+        { "codec_type": "audio" },
+        { "codec_type": "subtitle" },
+        { "codec_type": "video", "width": 600, "height": 600, "disposition": { "attached_pic": 1 } }
+      ],
+      "format": { "duration": "10.010000" }
+    }"#;
+    let i = ffmpeg::analizar_ffprobe(json).unwrap();
+    let v = i.video.unwrap();
+    assert_eq!((v.w, v.h), (1080, 1920), "no se aplicó el giro");
+    assert_eq!(v.fps, "30000/1001");
+    assert!((v.fps_num - 29.97).abs() < 0.01);
+    assert_eq!(v.fotogramas, 300);
+    assert_eq!((i.audio, i.pistas_audio, i.subtitulos), (true, 2, 1));
+    assert!((i.duracion - 10.01).abs() < 1e-6);
+    // un MP3 con carátula es un audio, no un vídeo
+    let mp3 = r#"{"streams":[{"codec_type":"audio"},{"codec_type":"video","width":500,"height":500,
+                  "disposition":{"attached_pic":1}}],"format":{"duration":"3.0"}}"#;
+    assert!(ffmpeg::analizar_ffprobe(mp3).unwrap().video.is_none());
 }

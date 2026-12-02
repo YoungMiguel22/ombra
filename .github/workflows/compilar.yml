@@ -43,7 +43,37 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Descargar modelos (caras, texto y voz) y ffmpeg
+      # ffmpeg recortado (~18 MB en lugar de ~180 MB): se compila una vez y se
+      # guarda en caché mientras no cambie el script
+      - name: Caché de ffmpeg
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/ombra-ff*
+          key: ffmpeg-${{ matrix.triple }}-${{ hashFiles('scripts/ffmpeg-minimo.sh') }}
+
+      - name: Dependencias para compilar ffmpeg (Linux)
+        if: runner.os == 'Linux' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y nasm meson ninja-build pkg-config \
+            libx264-dev libmp3lame-dev libopus-dev zlib1g-dev
+
+      - name: Compilar ffmpeg (Linux)
+        if: runner.os == 'Linux' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: bash scripts/ffmpeg-minimo.sh
+
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          update: true
+
+      - name: Compilar ffmpeg (Windows)
+        if: runner.os == 'Windows' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash scripts/ffmpeg-minimo.sh
+
+      - name: Descargar los modelos (caras, texto y voz)
         shell: bash
         run: bash scripts/preparar.sh ${{ matrix.triple }}
 
@@ -52,6 +82,7 @@ jobs:
         run: |
           EXT=""; [ "${{ runner.os }}" = "Windows" ] && EXT=".exe"
           export OMBRA_FFMPEG="$PWD/src-tauri/binaries/ombra-ffmpeg-${{ matrix.triple }}$EXT"
+          src-tauri/binaries/ombra-ffmpeg-${{ matrix.triple }}$EXT -version | head -n 1
           cargo test -p ombra-motor --release
 
       - name: Instalar Tauri CLI
@@ -70,6 +101,7 @@ jobs:
             mkdir -p portable/Ombra
             cp target/release/ombra.exe portable/Ombra/Ombra.exe
             cp target/release/ombra-ffmpeg.exe portable/Ombra/
+            cp target/release/ombra-ffprobe.exe portable/Ombra/
             cp scripts/portable.txt portable/Ombra/portable.txt
             cp modelos/ggml-base-q8_0.bin portable/Ombra/ombra-whisper.bin
             (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)

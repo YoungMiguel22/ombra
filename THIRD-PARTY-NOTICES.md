@@ -13,8 +13,9 @@ Ombra (MIT license) uses or is distributed with these components:
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Run the speech model | MIT / Unlicense |
 | [image](https://github.com/image-rs/image) | Reading and writing photos | MIT / Apache 2.0 |
 | [Tauri](https://tauri.app) | Application window | MIT / Apache 2.0 |
-| [FFmpeg](https://ffmpeg.org/) ([BtbN](https://github.com/BtbN/FFmpeg-Builds) build) | Reading and writing video and audio | GPL v3 |
+| [FFmpeg](https://ffmpeg.org/) (own trimmed-down build: `scripts/ffmpeg-minimo.sh`) | Reading and writing video and audio (`ombra-ffmpeg`, `ombra-ffprobe`) | GPL v3 |
+| [x264](https://www.videolan.org/developers/x264.html), [LAME](https://lame.sourceforge.io/), [Opus](https://opus-codec.org/), [dav1d](https://code.videolan.org/videolan/dav1d) | Built into FFmpeg: H.264, MP3, Opus and AV1/AVIF | GPL v2 / LGPL / BSD / BSD |
 
 FFmpeg is shipped as a separate program (`ombra-ffmpeg`) and is not linked with Ombra's
 code. Its source code is available at https://ffmpeg.org/download.html and
-https://github.com/BtbN/FFmpeg-Builds.
+https://ffmpeg.org/releases/.
