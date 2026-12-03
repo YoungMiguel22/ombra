@@ -24,14 +24,16 @@ pub struct Cara {
     pub puntuacion: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Efecto {
     Pixelar,
     Desenfocar,
     Negro,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum PresetVoz {
     Neutra,
     Grave,
@@ -41,7 +43,8 @@ pub enum PresetVoz {
 }
 
 /// Calidad de lo que se guarda.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Calidad {
     Normal,
     /// más fiel al original, archivos más grandes
@@ -70,7 +73,8 @@ impl Calidad {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Precision {
     Normal,
     Alta,
@@ -110,7 +114,8 @@ impl Precision {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Opciones {
     pub efecto: Efecto,
     pub voz: PresetVoz,

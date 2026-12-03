@@ -17,6 +17,8 @@ const api = {
   datosRevision: (id) => invoke("datos_revision", { id }),
   verFotograma: (id, fotograma, plan) => invoke("ver_fotograma", { id, fotograma, plan }),
   guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
+  borradorRevision: (id, borrador) => invoke("borrador_revision", { id, borrador }),
+  restaurar: () => invoke("restaurar"),
   mostrar: (ruta) => invoke("mostrar", { ruta }),
   abrir: (ruta) => invoke("abrir", { ruta }),
   version: () => invoke("version"),
@@ -253,6 +255,17 @@ function pintarResumen() {
   document.title = procesando ? `Ombra · ${t("enProceso", { n: procesando })}` : "Ombra";
 }
 
+/** Aviso informativo arriba de la lista (desaparece solo). */
+function informar(texto) {
+  const li = document.createElement("li");
+  li.className = "item info";
+  li.innerHTML = '<div class="item-icono"></div><div class="item-texto"><div class="item-estado"></div></div><div></div>';
+  li.querySelector(".item-estado").textContent = texto;
+  $("lista").prepend(li);
+  anunciar(texto);
+  setTimeout(() => li.remove(), 7000);
+}
+
 function avisar(t) {
   const li = document.createElement("li");
   li.className = "item error";
@@ -484,15 +497,44 @@ const ultimo = () => Math.max(0, (rev.datos?.fotogramas ?? 1) - 1);
 const esAudio = () => rev.datos?.tipo === "audio";
 const deClase = (clase) => rev.datos.hallazgos.filter((h) => h.clase === clase);
 /** "Cara 2", "Texto 1"... (numerados por separado) */
-function nombreDe(id) {
-  const h = rev.datos.hallazgos.find((x) => x.id === id);
-  const n = deClase(h?.clase ?? "cara").findIndex((x) => x.id === id) + 1;
-  return h?.clase === "texto" ? t("textoN", { n }) : t("caraN", { n });
+/** Caras (o textos) unidas porque son la misma: se deciden juntas. */
+const grupoDe = (id) => rev.grupos.find((g) => g.includes(id)) ?? [id];
+/** Uno por grupo (el que sale antes): son los que se enseñan en la lista. */
+const representantes = (clase) => deClase(clase).filter((h) => grupoDe(h.id)[0] === h.id);
+const hallazgo = (id) => rev.datos.hallazgos.find((x) => x.id === id);
+
+function numeroDe(id) {
+  const h = hallazgo(id);
+  return representantes(h?.clase ?? "cara").findIndex((x) => x.id === grupoDe(id)[0]) + 1;
 }
-const etiquetaDe = (id, clase) => {
-  const n = deClase(clase).findIndex((x) => x.id === id) + 1;
-  return clase === "texto" ? `T${n}` : String(n);
-};
+/** "Cara 2", "Texto 1"... (numerados por separado; los unidos comparten número) */
+function nombreDe(id) {
+  const n = numeroDe(id);
+  return hallazgo(id)?.clase === "texto" ? t("textoN", { n }) : t("caraN", { n });
+}
+const etiquetaDe = (id, clase) => (clase === "texto" ? `T${numeroDe(id)}` : String(numeroDe(id)));
+
+function unir(a, b) {
+  const [ga, gb] = [grupoDe(a), grupoDe(b)];
+  const primera = (id) => hallazgo(id)?.primera ?? 0;
+  const nuevo = [...new Set([...ga, ...gb])].sort((x, y) => primera(x) - primera(y) || x - y);
+  rev.grupos = rev.grupos.filter((g) => g !== ga && g !== gb).concat([nuevo]);
+  // todas quedan como estaba la primera elegida
+  const visible = rev.visibles.has(a);
+  for (const id of nuevo) visible ? rev.visibles.add(id) : rev.visibles.delete(id);
+  rev.uniendo = null;
+  pintarCaras();
+  pintarCapa();
+  pintarResumenRevision();
+  pedirFotograma(true);
+}
+
+function separar(id) {
+  rev.grupos = rev.grupos.filter((g) => !g.includes(id));
+  pintarCaras();
+  pintarCapa();
+  pintarResumenRevision();
+}
 
 async function abrirRevision(id) {
   const e = items.get(id);
@@ -518,7 +560,19 @@ async function abrirRevision(id) {
     f: datos.hallazgos[0]?.primera ?? 0,
     cajas: [],
     resaltada: null,
+    grupos: [],
+    uniendo: null,
   });
+  const b = datos.borrador;
+  if (b) {
+    // decisiones a medias de la última vez
+    rev.visibles = new Set(b.visibles ?? []);
+    rev.manuales = b.manuales ?? [];
+    rev.pitar = new Set(b.pitar ?? [...rev.pitar]);
+    rev.efecto = b.efecto ?? rev.efecto;
+    rev.grupos = b.grupos ?? [];
+    if (Number.isFinite(b.f)) rev.f = b.f;
+  }
   $("revNombre").textContent = datos.nombre;
   $("revNombre").title = e.datos.ruta;
   $("revTiempo").hidden = !esVideo();
@@ -571,6 +625,22 @@ async function guardarRevisionActual() {
 }
 
 /** Pide el fotograma actual (con un pequeño retraso si se está arrastrando). */
+/** Guarda (con un poco de retraso) las decisiones a medias, por si se cierra Ombra. */
+function cambioRevision() {
+  if (!rev.id) return;
+  clearTimeout(rev.esperaBorrador);
+  const id = rev.id;
+  const borrador = {
+    visibles: [...rev.visibles],
+    manuales: rev.manuales,
+    pitar: [...rev.pitar],
+    efecto: rev.efecto,
+    grupos: rev.grupos ?? [],
+    f: rev.f,
+  };
+  rev.esperaBorrador = setTimeout(() => api.borradorRevision(id, borrador).catch(() => {}), 600);
+}
+
 function pedirFotograma(ya = false) {
   clearTimeout(rev.espera);
   if (!rev.id) return;
@@ -605,6 +675,7 @@ function irA(f) {
   if (!rev.datos) return;
   rev.f = Math.min(ultimo(), Math.max(0, Math.round(f)));
   pintarTiempo();
+  cambioRevision();
   pedirFotograma();
 }
 
@@ -646,8 +717,8 @@ function situar(el, [x1, y1, x2, y2]) {
 }
 
 function alternarCara(id) {
-  if (rev.visibles.has(id)) rev.visibles.delete(id);
-  else rev.visibles.add(id);
+  const visible = rev.visibles.has(id);
+  for (const g of grupoDe(id)) visible ? rev.visibles.delete(g) : rev.visibles.add(g);
   pintarCaras();
   pintarResumenRevision();
   pedirFotograma(true);
@@ -663,7 +734,7 @@ function pintarCapa() {
     b.type = "button";
     const visible = rev.visibles.has(c.id);
     b.className =
-      `rev-caja ${c.clase}` + (visible ? " visible" : "") + (rev.resaltada === c.id ? " resaltada" : "");
+      `rev-caja ${c.clase}` + (visible ? " visible" : "") + (rev.resaltada != null && grupoDe(rev.resaltada).includes(c.id) ? " resaltada" : "");
     const nombre = nombreDe(c.id);
     b.setAttribute("aria-label", t("revCaraAria", { nombre, estado: visible ? t("aLaVista") : t("tapada") }));
     b.title = nombre;
@@ -771,13 +842,19 @@ function pintarCaras() {
 function pintarLista(clase, lista, todas, vacio) {
   lista.replaceChildren();
   const hallados = deClase(clase);
+  const grupos = representantes(clase);
   vacio.hidden = hallados.length > 0;
-  todas.hidden = hallados.length < 2;
+  todas.hidden = grupos.length < 2;
   todas.textContent = hallados.some((h) => rev.visibles.has(h.id)) ? t("taparTodas") : t("destaparTodas");
-  for (const c of hallados) {
+  const uniendo = rev.uniendo != null && hallazgo(rev.uniendo)?.clase === clase ? rev.uniendo : null;
+  for (const c of grupos) {
+    const miembros = grupoDe(c.id).map(hallazgo).filter(Boolean);
     const visible = rev.visibles.has(c.id);
     const li = document.createElement("li");
-    li.className = `rev-cara ${clase}` + (visible ? " visible" : "");
+    const eligiendo = uniendo != null && !grupoDe(uniendo).includes(c.id);
+    li.className =
+      `rev-cara ${clase}` + (visible ? " visible" : "") + (eligiendo ? " eligiendo" : "") +
+      (uniendo != null && !eligiendo ? " uniendo" : "");
     const ir = document.createElement("button");
     ir.type = "button";
     ir.className = "rev-mini";
@@ -789,6 +866,12 @@ function pintarLista(clase, lista, todas, vacio) {
       img.alt = "";
       ir.append(img);
     }
+    if (miembros.length > 1) {
+      const n = document.createElement("span");
+      n.className = "rev-mini-n";
+      n.textContent = `×${miembros.length}`;
+      ir.append(n);
+    }
     ir.addEventListener("click", () => esVideo() && irA(c.primera));
     const texto = document.createElement("div");
     texto.className = "rev-cara-texto";
@@ -799,9 +882,41 @@ function pintarLista(clase, lista, todas, vacio) {
     if (esVideo()) {
       const cuando = document.createElement("div");
       cuando.className = "rev-cara-sub";
-      cuando.textContent = t("apareceEn", { tiempo: reloj(segundoDe(c.primera)) });
-      texto.append(cuando, lineaTiempo(c.tramos, "rev-pista-cara"));
+      cuando.textContent =
+        t("apareceEn", { tiempo: reloj(segundoDe(c.primera)) }) +
+        (miembros.length > 1 ? ` · ${t("unidasN", { n: miembros.length })}` : "");
+      texto.append(cuando, lineaTiempo(miembros.flatMap((m) => m.tramos), "rev-pista-cara"));
+    } else if (miembros.length > 1) {
+      const sub = document.createElement("div");
+      sub.className = "rev-cara-sub";
+      sub.textContent = t("unidasN", { n: miembros.length });
+      texto.append(sub);
     }
+    // unir con otra (o separar las unidas)
+    const acciones = document.createElement("div");
+    acciones.className = "rev-cara-acciones";
+    if (eligiendo) {
+      acciones.append(boton(t("unirAqui"), "primario", () => unir(uniendo, c.id)));
+    } else if (uniendo != null) {
+      acciones.append(
+        boton(t("cancelarUnir"), "fantasma", () => {
+          rev.uniendo = null;
+          pintarCaras();
+        }),
+      );
+    } else {
+      if (grupos.length > 1) {
+        const u = boton(t("unir"), "fantasma", () => {
+          rev.uniendo = c.id;
+          pintarCaras();
+          anunciar(t("unirPista"));
+        });
+        u.title = t("unirT");
+        acciones.append(u);
+      }
+      if (miembros.length > 1) acciones.append(boton(t("separar"), "fantasma", () => separar(c.id)));
+    }
+    if (acciones.childElementCount) texto.append(acciones);
     const sw = document.createElement("button");
     sw.type = "button";
     sw.className = "rev-interruptor";
@@ -916,6 +1031,7 @@ function pintarZonas() {
         z[campo] = rev.f;
         if (z.desde > z.hasta) [z.desde, z.hasta] = campo === "desde" ? [z.desde, ultimo()] : [0, z.hasta];
         pintarZonas();
+        cambioRevision();
         pedirFotograma(true);
       };
       acciones.append(
@@ -935,7 +1051,7 @@ function pintarResumenRevision() {
   const partes = [];
   let tapado = 0;
   for (const [clase, clave] of [["cara", "resumen"], ["texto", "resumenTextos"]]) {
-    const hallados = deClase(clase);
+    const hallados = representantes(clase);
     const n = hallados.filter((h) => !rev.visibles.has(h.id)).length;
     if (hallados.length) partes.push(t(clave, { n, total: hallados.length }));
     tapado += n;
@@ -956,6 +1072,7 @@ function pintarResumenRevision() {
     (quitado ? ` · ${t("seQuitaran", { lista: quitado })}` : "");
   const quedan = pendientesDeRevision().length;
   $("revGuardar").textContent = quedan ? t("guardarSeguir", { n: quedan }) : t("guardar");
+  cambioRevision();
 }
 
 function pintarRevisionCompleta() {
@@ -977,6 +1094,7 @@ function prepararRevision() {
   grupoRadio($("revEfecto"), (b) => {
     rev.efecto = b.dataset.valor;
     marcarRadio($("revEfecto"), rev.efecto);
+    cambioRevision();
     pedirFotograma(true);
     b.focus();
   });
@@ -1157,6 +1275,9 @@ async function iniciar() {
     if (p.fase === "cancelado" && rev.id === p.id) cerrarRevision();
   });
   pintarResumen();
+  // lo que quedó pendiente la última vez
+  const recuperados = await api.restaurar().catch(() => 0);
+  if (recuperados) informar(recuperados === 1 ? t("recuperado1") : t("recuperadosN", { n: recuperados }));
   // archivos con los que se abrió el programa ("Abrir con…")
   await api.archivosIniciales();
 }

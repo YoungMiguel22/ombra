@@ -14,7 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
-use ombra_motor::imagen::{a_jpeg, encoger, escalar, tapar_zona};
+use ombra_motor::imagen::{a_jpeg, base64, encoger, escalar, tapar_zona};
 use ombra_motor::transcripcion::{buscar_modelo, Whisper, NOMBRE_MODELO};
 use ombra_motor::{
     analizar, es_resultado, ffmpeg, foto, guardar, idioma_valido, modelo, tipo_de, tr, Analisis, Calidad, Clase,
@@ -182,6 +182,81 @@ struct EnRevision {
     ruta: PathBuf,
     opciones: Opciones,
     analisis: Arc<Analisis>,
+    /// decisiones a medias en la pantalla de revisión (las guarda la interfaz)
+    borrador: Option<serde_json::Value>,
+}
+
+// ---------------------------------------------------------------------------
+// La cola en disco: si se cierra Ombra, al volver a abrirlo sigue donde estaba
+// ---------------------------------------------------------------------------
+#[derive(Serialize, Deserialize, Default)]
+struct ColaGuardada {
+    /// por analizar, o ya revisados y por guardar
+    pendientes: Vec<PendienteGuardado>,
+    revisiones: Vec<RevisionGuardada>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PendienteGuardado {
+    ruta: PathBuf,
+    opciones: Opciones,
+    revisar: bool,
+    /// si ya se revisó: lo analizado y lo decidido
+    guardar: Option<(Analisis, Plan)>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RevisionGuardada {
+    ruta: PathBuf,
+    opciones: Opciones,
+    analisis: Analisis,
+    borrador: Option<serde_json::Value>,
+}
+
+impl PendienteGuardado {
+    fn de(t: &Trabajo) -> Self {
+        let (revisar, guardar) = match &t.tarea {
+            Tarea::Analizar { revisar } => (*revisar, None),
+            Tarea::Guardar { analisis, plan } => (true, Some(((**analisis).clone(), plan.clone()))),
+        };
+        Self { ruta: t.ruta.clone(), opciones: t.opciones.clone(), revisar, guardar }
+    }
+}
+
+fn ruta_cola(app: &AppHandle) -> PathBuf {
+    carpeta_datos(app).join("cola.json")
+}
+
+/// Escribe la cola en disco (o la borra si no queda nada).
+fn guardar_cola(app: &AppHandle) {
+    let estado = app.state::<Estado>();
+    let mut cola = ColaGuardada::default();
+    cola.pendientes.extend(estado.en_curso.lock().unwrap().as_ref().map(|(_, p)| PendienteGuardado {
+        ruta: p.ruta.clone(),
+        opciones: p.opciones.clone(),
+        revisar: p.revisar,
+        guardar: p.guardar.clone(),
+    }));
+    cola.pendientes.extend(estado.cola.pendientes.lock().unwrap().iter().map(PendienteGuardado::de));
+    cola.revisiones.extend(estado.revisiones.lock().unwrap().values().map(|r| RevisionGuardada {
+        ruta: r.ruta.clone(),
+        opciones: r.opciones.clone(),
+        analisis: (*r.analisis).clone(),
+        borrador: r.borrador.clone(),
+    }));
+    let ruta = ruta_cola(app);
+    if cola.pendientes.is_empty() && cola.revisiones.is_empty() {
+        let _ = std::fs::remove_file(&ruta);
+        return;
+    }
+    if let (Some(dir), Ok(texto)) = (ruta.parent(), serde_json::to_vec(&cola)) {
+        let _ = std::fs::create_dir_all(dir);
+        // primero a un archivo aparte y luego se cambia el nombre: nunca queda a medias
+        let tmp = ruta.with_extension("json.tmp");
+        if std::fs::write(&tmp, texto).is_ok() {
+            let _ = std::fs::rename(&tmp, &ruta);
+        }
+    }
 }
 
 /// Último fotograma enseñado en la revisión (para no volver a leerlo al
@@ -206,6 +281,10 @@ struct Estado {
     cola: Arc<Cola>,
     revisiones: Mutex<HashMap<String, EnRevision>>,
     vista: Mutex<Option<VistaGuardada>>,
+    /// el trabajo que se está haciendo ahora (para guardarlo si se cierra Ombra)
+    en_curso: Mutex<Option<(String, PendienteGuardado)>>,
+    /// la cola de la última vez ya se ha recuperado
+    restaurado: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Serialize)]
@@ -305,6 +384,7 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                 p = cola.hay_trabajo.wait(p).unwrap();
             }
         };
+        *app.state::<Estado>().en_curso.lock().unwrap() = Some((trabajo.id.clone(), PendienteGuardado::de(&trabajo)));
         let Trabajo { id, ruta, opciones, control, tarea } = trabajo;
         let mut emitir_aqui = |p: Progreso| emitir(&app, &id, &p);
         // Ok(true) = queda esperando a la revisión
@@ -327,7 +407,7 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                             .revisiones
                             .lock()
                             .unwrap()
-                            .insert(id.clone(), EnRevision { ruta, opciones, analisis: Arc::new(a) });
+                            .insert(id.clone(), EnRevision { ruta, opciones, analisis: Arc::new(a), borrador: None });
                         emitir_aqui(
                             Progreso::nuevo(Fase::Revision, 1.0).con_caras(encontrados).con_palabras(sugeridas),
                         );
@@ -358,6 +438,8 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
         if !en_revision {
             cola.controles.lock().unwrap().remove(&id);
         }
+        *app.state::<Estado>().en_curso.lock().unwrap() = None;
+        guardar_cola(&app);
         if cola.pendientes.lock().unwrap().is_empty() && cuenta != (0, 0, 0) {
             avisar_fin(&app, cuenta);
             cuenta = (0, 0, 0);
@@ -430,16 +512,7 @@ fn anadir_rutas(app: &AppHandle, estado: &Estado, rutas: Vec<PathBuf>) -> usize 
             let id = sig.to_string();
             let control = Control::new();
             controles.insert(id.clone(), control.clone());
-            nuevos.push(Anadido {
-                id: id.clone(),
-                ruta: ruta.to_string_lossy().into_owned(),
-                nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                tipo: match tipo_de(&ruta) {
-                    Some(Tipo::Imagen) => "imagen",
-                    Some(Tipo::Video) => "video",
-                    _ => "audio",
-                },
-            });
+            nuevos.push(anadido(&id, &ruta));
             pendientes.push_back(Trabajo {
                 id,
                 ruta,
@@ -453,6 +526,9 @@ fn anadir_rutas(app: &AppHandle, estado: &Estado, rutas: Vec<PathBuf>) -> usize 
     // primero se avisa a la interfaz y luego se despierta al hilo de trabajo
     let _ = app.emit("anadidos", nuevos);
     estado.cola.hay_trabajo.notify_all();
+    if n > 0 {
+        guardar_cola(app);
+    }
     n
 }
 
@@ -577,6 +653,88 @@ fn cancelar(app: AppHandle, estado: State<Estado>, id: Option<String>) {
     for d in descartadas {
         emitir(&app, &d, &Progreso::nuevo(Fase::Cancelado, 0.0));
     }
+    guardar_cola(&app);
+}
+
+fn anadido(id: &str, ruta: &Path) -> Anadido {
+    Anadido {
+        id: id.to_string(),
+        ruta: ruta.to_string_lossy().into_owned(),
+        nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        tipo: match tipo_de(ruta) {
+            Some(Tipo::Imagen) => "imagen",
+            Some(Tipo::Video) => "video",
+            _ => "audio",
+        },
+    }
+}
+
+/// Recupera la cola de la última vez (lo pendiente y lo que esperaba revisión).
+/// Devuelve cuántos archivos se han recuperado. Solo hace algo la primera vez.
+#[tauri::command]
+fn restaurar(app: AppHandle, estado: State<Estado>) -> usize {
+    use std::sync::atomic::Ordering;
+    if estado.restaurado.swap(true, Ordering::SeqCst) {
+        return 0;
+    }
+    let Some(guardada) =
+        std::fs::read(ruta_cola(&app)).ok().and_then(|t| serde_json::from_slice::<ColaGuardada>(&t).ok())
+    else {
+        return 0;
+    };
+    let nuevo_id = || {
+        let mut sig = estado.cola.siguiente_id.lock().unwrap();
+        *sig += 1;
+        sig.to_string()
+    };
+    let mut nuevos = Vec::new();
+    let mut avisos = Vec::new();
+    for r in guardada.revisiones.into_iter().filter(|r| r.ruta.is_file()) {
+        let id = nuevo_id();
+        nuevos.push(anadido(&id, &r.ruta));
+        let p = Progreso::nuevo(Fase::Revision, 1.0)
+            .con_caras(r.analisis.hallazgos.len())
+            .con_palabras(r.analisis.palabras.iter().filter(|p| p.sugerida).count());
+        avisos.push((id.clone(), p));
+        estado.revisiones.lock().unwrap().insert(
+            id,
+            EnRevision { ruta: r.ruta, opciones: r.opciones, analisis: Arc::new(r.analisis), borrador: r.borrador },
+        );
+    }
+    {
+        let mut pendientes = estado.cola.pendientes.lock().unwrap();
+        let mut controles = estado.cola.controles.lock().unwrap();
+        for p in guardada.pendientes.into_iter().filter(|p| p.ruta.is_file()) {
+            let id = nuevo_id();
+            nuevos.push(anadido(&id, &p.ruta));
+            let control = Control::new();
+            controles.insert(id.clone(), control.clone());
+            let tarea = match p.guardar {
+                Some((analisis, plan)) => Tarea::Guardar { analisis: Arc::new(analisis), plan },
+                None => Tarea::Analizar { revisar: p.revisar },
+            };
+            pendientes.push_back(Trabajo { id, ruta: p.ruta, opciones: p.opciones, control, tarea });
+        }
+    }
+    let n = nuevos.len();
+    let _ = app.emit("anadidos", nuevos);
+    for (id, p) in avisos {
+        emitir(&app, &id, &p);
+    }
+    estado.cola.hay_trabajo.notify_all();
+    guardar_cola(&app);
+    n
+}
+
+/// La interfaz guarda aquí las decisiones a medias de una revisión.
+#[tauri::command]
+fn borrador_revision(app: AppHandle, estado: State<Estado>, id: String, borrador: serde_json::Value) {
+    if let Some(r) = estado.revisiones.lock().unwrap().get_mut(&id) {
+        r.borrador = Some(borrador);
+    } else {
+        return;
+    }
+    guardar_cola(&app);
 }
 
 // ---------------------------------------------------------------------------
@@ -591,23 +749,6 @@ fn efecto_texto(e: Efecto) -> &'static str {
         Efecto::Desenfocar => "desenfocar",
         Efecto::Negro => "negro",
     }
-}
-
-fn base64(datos: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(datos.len().div_ceil(3) * 4);
-    for trozo in datos.chunks(3) {
-        let b = [trozo[0], *trozo.get(1).unwrap_or(&0), *trozo.get(2).unwrap_or(&0)];
-        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
-        for k in 0..4 {
-            if k <= trozo.len() {
-                out.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 fn jpeg_url(img: &Imagen) -> String {
@@ -651,6 +792,8 @@ struct DatosRevision {
     idioma_voz: Option<String>,
     /// [pistas de audio extra, subtítulos] que no se conservan
     quitado: (usize, usize),
+    /// decisiones a medias de la última vez que se abrió
+    borrador: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Serialize)]
@@ -722,6 +865,7 @@ struct VistaUi {
 #[tauri::command]
 async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, String> {
     let (ruta, opciones, a) = en_revision(&app, &id)?;
+    let borrador = app.state::<Estado>().revisiones.lock().unwrap().get(&id).and_then(|r| r.borrador.clone());
     tauri::async_runtime::spawn_blocking(move || DatosRevision {
         id,
         tipo: match a.tipo {
@@ -738,6 +882,7 @@ async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, Str
         pitido: if opciones.pitido == Pitido::Silencio { "silencio" } else { "pitido" },
         idioma_voz: a.idioma_voz.clone(),
         quitado: a.quitado,
+        borrador,
         palabras: a
             .palabras
             .iter()
@@ -813,7 +958,7 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
 
 /// Guarda un archivo revisado: pasa a la cola, delante de los que aún se analizan.
 #[tauri::command]
-fn guardar_revision(estado: State<Estado>, id: String, plan: PlanUi) -> Result<(), String> {
+fn guardar_revision(app: AppHandle, estado: State<Estado>, id: String, plan: PlanUi) -> Result<(), String> {
     let e = estado.revisiones.lock().unwrap().remove(&id).ok_or("ya no está en revisión")?;
     {
         let mut v = estado.vista.lock().unwrap();
@@ -831,6 +976,7 @@ fn guardar_revision(estado: State<Estado>, id: String, plan: PlanUi) -> Result<(
         tarea: Tarea::Guardar { analisis: e.analisis, plan: plan.plan() },
     });
     estado.cola.hay_trabajo.notify_all();
+    guardar_cola(&app);
     Ok(())
 }
 
@@ -889,6 +1035,8 @@ fn main() {
                 cola: cola.clone(),
                 revisiones: Mutex::new(HashMap::new()),
                 vista: Mutex::new(None),
+                en_curso: Mutex::new(None),
+                restaurado: Default::default(),
             });
             std::thread::Builder::new().name("ombra-trabajo".into()).spawn(move || hilo_trabajo(handle, cola))?;
             Ok(())
@@ -905,6 +1053,8 @@ fn main() {
             datos_revision,
             ver_fotograma,
             guardar_revision,
+            borrador_revision,
+            restaurar,
             miniatura,
             mostrar,
             abrir,

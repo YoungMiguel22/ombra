@@ -22,7 +22,8 @@ pub const NOMBRE_MODELO: &str = "ombra-whisper.bin";
 const MARGEN: f64 = 0.08;
 
 /// Cómo se tapan las palabras elegidas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Pitido {
     /// pitido de 1 kHz, como en la tele
     Pitido,
@@ -43,7 +44,7 @@ impl Pitido {
 }
 
 /// Una palabra dicha, con el momento en que se dice (segundos).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Palabra {
     pub texto: String,
     pub desde: f64,

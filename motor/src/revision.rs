@@ -13,7 +13,8 @@ use crate::tipos::{Caja, Efecto, Imagen};
 use crate::transcripcion::{tramos, Palabra};
 
 /// Qué es lo encontrado.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Clase {
     Cara,
     /// matrículas, carteles, documentos, pantallas...
@@ -31,13 +32,14 @@ impl Clase {
 
 /// Algo encontrado que se puede tapar: una cara o un texto (en un vídeo,
 /// seguido en el tiempo).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Hallazgo {
     pub id: u32,
     pub clase: Clase,
     /// fotograma -> caja en píxeles del original, con los huecos ya rellenados
     pub cajas: BTreeMap<usize, Caja>,
-    /// recorte pequeño, para reconocerlo en la lista
+    /// recorte pequeño, para reconocerlo en la lista (se guarda en disco como JPEG)
+    #[serde(with = "crate::imagen::como_jpeg")]
     pub miniatura: Option<Imagen>,
 }
 
@@ -59,8 +61,9 @@ impl Hallazgo {
     }
 }
 
-/// Resultado de analizar un archivo, listo para revisar y guardar.
-#[derive(Clone)]
+/// Resultado de analizar un archivo, listo para revisar y guardar. Se puede
+/// guardar en disco (serde) para seguir otro día.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Analisis {
     pub tipo: Tipo,
     /// tamaño del original (ya girado según la orientación del móvil)
@@ -81,6 +84,7 @@ pub struct Analisis {
     pub(crate) fps_texto: String,
     pub(crate) audio: bool,
     /// la foto ya abierta, para no volver a leerla al guardar sin revisar
+    #[serde(skip)]
     pub(crate) imagen: Option<Imagen>,
 }
 
@@ -153,7 +157,7 @@ impl Analisis {
 }
 
 /// Zona que se tapa a mano. En un vídeo, entre dos fotogramas (ambos incluidos).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ZonaManual {
     pub caja: Caja,
     pub desde: usize,
@@ -161,7 +165,8 @@ pub struct ZonaManual {
 }
 
 /// Lo que se ha decidido al revisar.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Plan {
     /// caras y textos (por id) que se dejan a la vista
     pub visibles: Vec<u32>,

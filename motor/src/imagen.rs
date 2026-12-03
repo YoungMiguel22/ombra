@@ -241,3 +241,67 @@ pub fn a_jpeg(img: &Imagen, calidad: u8) -> Vec<u8> {
 pub fn escalar(c: Caja, k: f32) -> Caja {
     [c[0] * k, c[1] * k, c[2] * k, c[3] * k]
 }
+
+const ALFABETO: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Base64 estándar (para imágenes en la interfaz y en el disco).
+pub fn base64(datos: &[u8]) -> String {
+    let mut out = String::with_capacity(datos.len().div_ceil(3) * 4);
+    for trozo in datos.chunks(3) {
+        let b = [trozo[0], *trozo.get(1).unwrap_or(&0), *trozo.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for k in 0..4 {
+            if k <= trozo.len() {
+                out.push(ALFABETO[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Lo contrario de `base64` (None si no es base64 válido).
+pub fn desde_base64(texto: &str) -> Option<Vec<u8>> {
+    let valor = |c: u8| ALFABETO.iter().position(|&x| x == c).map(|v| v as u32);
+    let limpio: Vec<u8> = texto.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    if limpio.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(limpio.len() / 4 * 3);
+    for grupo in limpio.chunks(4) {
+        let relleno = grupo.iter().rev().take_while(|&&c| c == b'=').count();
+        let mut n = 0u32;
+        for &c in &grupo[..4 - relleno] {
+            n = n << 6 | valor(c)?;
+        }
+        n <<= 6 * relleno as u32;
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - relleno]);
+    }
+    Some(out)
+}
+
+/// serde para `Option<Imagen>` pequeñas (miniaturas): se guardan como JPEG en base64.
+pub mod como_jpeg {
+    use super::{a_jpeg, base64, desde_base64};
+    use crate::tipos::Imagen;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(img: &Option<Imagen>, s: S) -> Result<S::Ok, S::Error> {
+        match img {
+            Some(i) => s.serialize_some(&base64(&a_jpeg(i, 90))),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Imagen>, D::Error> {
+        let texto: Option<String> = Option::deserialize(d)?;
+        Ok(texto.and_then(|t| {
+            let bytes = desde_base64(&t)?;
+            let rgb = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).ok()?.to_rgb8();
+            let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+            Some(Imagen { data: rgb.into_raw(), w, h })
+        }))
+    }
+}

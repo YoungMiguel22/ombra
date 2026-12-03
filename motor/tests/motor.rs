@@ -632,3 +632,32 @@ fn ffprobe_lee_el_giro_las_pistas_y_los_subtitulos() {
                   "disposition":{"attached_pic":1}}],"format":{"duration":"3.0"}}"#;
     assert!(ffmpeg::analizar_ffprobe(mp3).unwrap().video.is_none());
 }
+
+#[test]
+fn el_analisis_se_puede_guardar_en_disco_y_recuperar() {
+    let d = carpeta("guardar-analisis");
+    let entrada = d.join("grupo.png");
+    foto_de_colores(&entrada, 300, 200);
+    let a = analizar(&entrada, &opciones(), &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    let json = serde_json::to_string(&a).unwrap();
+    let b: ombra_motor::Analisis = serde_json::from_str(&json).unwrap();
+    assert_eq!((b.w, b.h, b.hallazgos.len()), (a.w, a.h, a.hallazgos.len()));
+    assert_eq!(b.hallazgos[0].cajas, a.hallazgos[0].cajas);
+    let m = b.hallazgos[0].miniatura.as_ref().expect("se perdió la miniatura");
+    let o = a.hallazgos[0].miniatura.as_ref().unwrap();
+    assert_eq!((m.w, m.h), (o.w, o.h));
+    // y con lo recuperado se guarda igual
+    let salida = guardar(&entrada, &b, &Plan::default(), &opciones(), &mut |_| {}, &Control::new()).unwrap();
+    assert!(salida.exists());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn base64_ida_y_vuelta() {
+    use ombra_motor::imagen::{base64, desde_base64};
+    for datos in [&b""[..], b"f", b"fo", b"foo", b"foobar", &[0, 255, 7, 128, 64]] {
+        assert_eq!(desde_base64(&base64(datos)).unwrap(), datos);
+    }
+    assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    assert!(desde_base64("no es base64!").is_none());
+}

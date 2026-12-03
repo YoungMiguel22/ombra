@@ -613,3 +613,15 @@ kbd {
 .vacio-nota code { background: var(--panel-2); padding: 1px 6px; border-radius: 6px; }
 @media (max-width: 820px) { .vacio-pasos { grid-template-columns: 1fr; } }
 .lista:empty { flex: 0 0 auto; }
+.item.info .item-estado { color: var(--acento); }
+
+/* ---------- unir caras ---------- */
+.rev-cara-acciones { display: flex; gap: 6px; margin-top: 6px; }
+.rev-cara-acciones .btn { padding: 2px 9px; font-size: 12px; }
+.rev-cara.eligiendo { border-color: var(--acento); border-style: dashed; }
+.rev-cara.uniendo { box-shadow: 0 0 0 2px var(--acento); }
+.rev-mini { position: relative; }
+.rev-mini-n {
+  position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 5px; font-size: 10.5px; font-weight: 650;
+  background: var(--acento); color: var(--sobre-acento);
+}

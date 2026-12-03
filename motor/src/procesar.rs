@@ -31,7 +31,8 @@ const LADO_ANALISIS: usize = 1280;
 /// Lado de los recortes de cada cara que se enseñan al revisar.
 pub const LADO_MINIATURA: usize = 128;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tipo {
     Imagen,
     Video,

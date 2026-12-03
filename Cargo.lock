@@ -2864,6 +2864,7 @@ name = "ombra-motor"
 version = "1.2.0"
 dependencies = [
  "image",
+ "serde",
  "serde_json",
  "tract-onnx",
  "whisper-rs",
