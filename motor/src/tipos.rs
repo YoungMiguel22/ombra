@@ -129,6 +129,8 @@ pub struct Opciones {
     /// cómo se tapan los datos personales dichos en voz alta (o no se buscan)
     pub pitido: Pitido,
     pub calidad: Calidad,
+    /// idioma de lo que se dice ("ca", "es", "en"...); `None` = detectarlo
+    pub idioma_voz: Option<String>,
     /// usar la tarjeta gráfica para guardar vídeo, si la hay (si falla, se usa la CPU)
     pub gpu: bool,
 }
@@ -144,6 +146,7 @@ impl Default for Opciones {
             texto: true,
             pitido: Pitido::Pitido,
             calidad: Calidad::Normal,
+            idioma_voz: None,
             gpu: true,
         }
     }

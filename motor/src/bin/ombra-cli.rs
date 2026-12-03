@@ -3,7 +3,8 @@
 //!   ombra-cli foto.jpg video.mp4 carpeta/ [--voz neutra|grave|aguda|robot|ninguna]
 //!                 [--efecto pixelar|desenfocar|negro] [--precision normal|alta]
 //!                 [--texto si|no] [--pitido pitido|silencio|ninguno]
-//!                 [--calidad normal|alta|reducida] [--gpu si|no] [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
+//!                 [--calidad normal|alta|reducida] [--gpu si|no] [--idioma-voz auto|ca|es|en]
+//!                 [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
 //!
 //! El idioma de los mensajes sale de --idioma, de OMBRA_IDIOMA o de LANG.
 
@@ -78,6 +79,10 @@ fn main() {
                     "no" | "0" => false,
                     _ => no_valido(idioma, "--texto"),
                 }
+            }
+            "--idioma-voz" => {
+                let v = valor("--idioma-voz");
+                op.idioma_voz = (v != "auto").then_some(v);
             }
             "--calidad" => {
                 op.calidad = Calidad::desde(&valor("--calidad")).unwrap_or_else(|| no_valido(idioma, "--calidad"))
@@ -191,6 +196,7 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = troba cares petites en vídeos (més lent)\n\
              \x20 --texto si|no                            tapar també el text: matrícules, cartells... (per defecte: si)\n\
              \x20 --pitido pitido|silencio|ninguno         dades personals dites en veu alta (per defecte: pitido)\n\
+             \x20 --idioma-voz auto|ca|es|en               idioma del que es diu (per defecte: auto)\n\
              \x20 --calidad normal|alta|reducida           qualitat del que es desa (reducida = fitxers petits)\n\
              \x20 --gpu si|no                              fer servir la targeta gràfica per desar vídeo (per defecte: si)\n\
              \x20 --salida CARPETA                         on es desa (per defecte: al costat de l'original)\n\
@@ -202,6 +208,7 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = encuentra caras pequeñas en vídeos (más lento)\n\
              \x20 --texto si|no                            tapar también el texto: matrículas, carteles... (por defecto: si)\n\
              \x20 --pitido pitido|silencio|ninguno         datos personales dichos en voz alta (por defecto: pitido)\n\
+             \x20 --idioma-voz auto|ca|es|en               idioma de lo que se dice (por defecto: auto)\n\
              \x20 --calidad normal|alta|reducida           calidad de lo que se guarda (reducida = archivos pequeños)\n\
              \x20 --gpu si|no                              usar la tarjeta gráfica para guardar vídeo (por defecto: si)\n\
              \x20 --salida CARPETA                         dónde se guarda (por defecto: junto al original)\n\
@@ -213,6 +220,7 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = finds small faces in videos (slower)\n\
              \x20 --texto si|no                            also cover text: licence plates, signs... (default: si)\n\
              \x20 --pitido pitido|silencio|ninguno         spoken personal data: bleep, silence or none (default: pitido)\n\
+             \x20 --idioma-voz auto|ca|es|en               language that is spoken (default: auto)\n\
              \x20 --calidad normal|alta|reducida           output quality (reducida = small files)\n\
              \x20 --gpu si|no                              use the graphics card to save video (default: si)\n\
              \x20 --salida FOLDER                          where to save (default: next to the original)\n\

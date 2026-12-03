@@ -55,10 +55,12 @@ pub struct Palabra {
 
 /// Algo que convierte voz en palabras. Tiene que poder usarse desde varios hilos.
 pub trait Transcriptor: Send + Sync {
-    /// `audio`: mono a `FRECUENCIA_WHISPER`. Devuelve las palabras y el idioma detectado.
+    /// `audio`: mono a `FRECUENCIA_WHISPER`; `idioma`: "ca", "es", "en"... o
+    /// `None` para detectarlo. Devuelve las palabras y el idioma (el detectado o el dado).
     fn transcribir(
         &self,
         audio: &[f32],
+        idioma: Option<&str>,
         avance: &mut dyn FnMut(f32),
         control: &Control,
     ) -> Resultado<(Vec<Palabra>, Option<String>)>;
@@ -96,6 +98,7 @@ impl Transcriptor for Whisper {
     fn transcribir(
         &self,
         audio: &[f32],
+        idioma: Option<&str>,
         avance: &mut dyn FnMut(f32),
         control: &Control,
     ) -> Resultado<(Vec<Palabra>, Option<String>)> {
@@ -108,7 +111,8 @@ impl Transcriptor for Whisper {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         let hilos = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
         p.set_n_threads(hilos as i32);
-        p.set_language(Some("auto"));
+        // indicar el idioma ayuda mucho (sobre todo en catalán); si no, se detecta
+        p.set_language(Some(idioma.unwrap_or("auto")));
         // una palabra por segmento, con su momento
         p.set_token_timestamps(true);
         p.set_max_len(1);

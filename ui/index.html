@@ -144,6 +144,23 @@
               </div>
             </div>
             <div class="ajuste">
+              <span class="ajuste-titulo" id="lblModeloVoz" data-i18n="optModeloVoz"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblModeloVoz" data-clave="modeloVoz">
+                <button type="button" role="radio" data-valor="basico" data-i18n="mvBasico" data-i18n-title="mvBasicoT"></button>
+                <button type="button" role="radio" data-valor="preciso" data-i18n="mvPreciso" data-i18n-title="mvPrecisoT"></button>
+              </div>
+              <div id="estadoModelo" class="estado-modelo" aria-live="polite" hidden></div>
+            </div>
+            <div class="ajuste">
+              <span class="ajuste-titulo" id="lblIdiomaVoz" data-i18n="optIdiomaVoz"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblIdiomaVoz" data-clave="idiomaVoz">
+                <button type="button" role="radio" data-valor="auto" data-i18n="ivAuto" data-i18n-title="ivAutoT"></button>
+                <button type="button" role="radio" data-valor="ca" lang="ca">Català</button>
+                <button type="button" role="radio" data-valor="es" lang="es">Castellano</button>
+                <button type="button" role="radio" data-valor="en" lang="en">English</button>
+              </div>
+            </div>
+            <div class="ajuste">
               <span class="ajuste-titulo" id="lblCalidad" data-i18n="optCalidad"></span>
               <div class="segmentos" role="radiogroup" aria-labelledby="lblCalidad" data-clave="calidad">
                 <button type="button" role="radio" data-valor="normal" data-i18n="calNormal" data-i18n-title="calNormalT"></button>

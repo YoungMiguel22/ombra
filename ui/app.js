@@ -19,6 +19,10 @@ const api = {
   guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
   borradorRevision: (id, borrador) => invoke("borrador_revision", { id, borrador }),
   restaurar: () => invoke("restaurar"),
+  modeloPreciso: () => invoke("modelo_preciso"),
+  descargarModeloPreciso: () => invoke("descargar_modelo_preciso"),
+  cancelarDescarga: () => invoke("cancelar_descarga"),
+  alDescargar: (cb) => tauri.event.listen("descarga", (e) => cb(e.payload)),
   seguirZona: (id, caja, fotograma) => invoke("seguir_zona", { id, caja, fotograma }),
   alSeguir: (cb) => tauri.event.listen("seguimiento", (e) => cb(e.payload)),
   mostrar: (ruta) => invoke("mostrar", { ruta }),
@@ -93,6 +97,7 @@ function prepararSegmentos() {
       pintarAjustes();
       aplicarAspecto();
       b.focus();
+      if (clave === "modeloVoz") comprobarModelo(true);
     });
   });
 }
@@ -277,6 +282,72 @@ function avisar(t) {
   setTimeout(() => li.remove(), 5000);
 }
 
+// ------------------------------------------------------------------ modelo de voz preciso
+const modelo = { estado: "basico", avance: 0 };
+
+/** Qué se ve debajo del ajuste "Transcripción". */
+function pintarModelo() {
+  const caja = $("estadoModelo");
+  caja.replaceChildren();
+  caja.hidden = modelo.estado === "basico";
+  const texto = (t2) => {
+    const p = document.createElement("span");
+    p.textContent = t2;
+    return p;
+  };
+  if (modelo.estado === "descargando") {
+    const barra = document.createElement("div");
+    barra.className = "barra";
+    barra.setAttribute("role", "progressbar");
+    barra.setAttribute("aria-valuemin", "0");
+    barra.setAttribute("aria-valuemax", "100");
+    barra.setAttribute("aria-valuenow", String(Math.round(modelo.avance * 100)));
+    barra.innerHTML = "<div></div>";
+    barra.firstChild.style.width = `${modelo.avance * 100}%`;
+    caja.append(
+      texto(t("descargando", { pct: `${Math.round(modelo.avance * 100)} %` })),
+      boton(t("cancelar2"), "fantasma", () => api.cancelarDescarga()),
+      barra,
+      texto(t("descargaNota")),
+    );
+  } else if (modelo.estado === "falta") {
+    caja.append(texto(t("modeloFalta")), boton(t("descargar"), "", () => descargarModelo()), texto(t("descargaNota")));
+  } else if (modelo.estado === "listo") {
+    caja.append(texto(t("modeloListo")));
+  }
+}
+
+/** Mira si el modelo preciso está; si se acaba de elegir y falta, lo descarga. */
+async function comprobarModelo(recienElegido = false) {
+  if (ajustes.modeloVoz !== "preciso") {
+    modelo.estado = "basico";
+    return pintarModelo();
+  }
+  if (modelo.estado === "descargando") return;
+  const hay = await api.modeloPreciso().catch(() => false);
+  modelo.estado = hay ? "listo" : "falta";
+  pintarModelo();
+  if (!hay && recienElegido) descargarModelo();
+}
+
+async function descargarModelo() {
+  modelo.estado = "descargando";
+  modelo.avance = 0;
+  pintarModelo();
+  try {
+    await api.descargarModeloPreciso();
+    modelo.estado = "listo";
+    anunciar(t("modeloListo"));
+  } catch (err) {
+    // si no se pudo, se sigue con el básico
+    modelo.estado = "basico";
+    ajustes = await api.guardarAjustes({ modeloVoz: "basico" });
+    pintarAjustes();
+    if (!String(err).includes("cancelado")) avisar(`${t("descargaFallida")} ${err}`);
+  }
+  pintarModelo();
+}
+
 // ------------------------------------------------------------------ aspecto y accesibilidad
 const ZOOM = { normal: 1, grande: 1.15, "muy-grande": 1.3 };
 const sistemaClaro = window.matchMedia?.("(prefers-color-scheme: light)");
@@ -438,6 +509,7 @@ function cambiarIdioma(codigo) {
   pintarAjustes();
   for (const e of items.values()) pintarItem(e);
   pintarResumen();
+  pintarModelo();
   if (rev.datos) pintarRevisionCompleta();
 }
 
@@ -1275,6 +1347,11 @@ async function iniciar() {
   });
   prepararRevision();
   prepararAccesibilidad();
+  await api.alDescargar((p) => {
+    modelo.avance = p.avance;
+    if (modelo.estado === "descargando") pintarModelo();
+  });
+  comprobarModelo();
   // "Más opciones" se queda abierto o cerrado como se dejó
   const mas = document.querySelector(".mas-ajustes");
   try {

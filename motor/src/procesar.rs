@@ -138,7 +138,7 @@ fn transcribir(
     av.avisar(Progreso::nuevo(Fase::Transcribiendo, 0.0));
     let x = ffmpeg::audio_mono(ruta, FRECUENCIA_WHISPER)?;
     control.comprobar()?;
-    t.transcribir(&x, &mut |f| av.avisar(Progreso::nuevo(Fase::Transcribiendo, f)), control)
+    t.transcribir(&x, op.idioma_voz.as_deref(), &mut |f| av.avisar(Progreso::nuevo(Fase::Transcribiendo, f)), control)
 }
 
 fn analizar_audio(

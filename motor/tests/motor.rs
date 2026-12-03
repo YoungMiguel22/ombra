@@ -423,7 +423,8 @@ fn whisper_transcribe_y_sugiere_datos_personales() {
     let w = ombra_motor::transcripcion::Whisper::cargar(&modelo).expect("no carga Whisper");
     let x = ffmpeg::audio_mono(std::path::Path::new(&voz), ombra_motor::transcripcion::FRECUENCIA_WHISPER).unwrap();
     let t = std::time::Instant::now();
-    let (palabras, idioma) = w.transcribir(&x, &mut |_| {}, &Control::new()).unwrap();
+    let forzado = std::env::var("OMBRA_IDIOMA_VOZ").ok();
+    let (palabras, idioma) = w.transcribir(&x, forzado.as_deref(), &mut |_| {}, &Control::new()).unwrap();
     eprintln!("{:.1} s de audio en {:?} · idioma {idioma:?}", x.len() as f32 / 16000.0, t.elapsed());
     for p in &palabras {
         eprintln!("{:6.2}-{:6.2} {}{}", p.desde, p.hasta, if p.sugerida { "* " } else { "  " }, p.texto);

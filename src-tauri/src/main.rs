@@ -59,6 +59,10 @@ struct Ajustes {
     movimiento: String,
     /// aviso del sistema cuando termina la cola (si Ombra no está delante)
     avisar: bool,
+    /// modelo de voz: "basico" (incluido) o "preciso" (se descarga una vez)
+    modelo_voz: String,
+    /// idioma de lo que se dice: "auto", "ca", "es", "en"...
+    idioma_voz: String,
 }
 
 impl Default for Ajustes {
@@ -80,6 +84,8 @@ impl Default for Ajustes {
             contraste: false,
             movimiento: "sistema".into(),
             avisar: true,
+            modelo_voz: "basico".into(),
+            idioma_voz: "auto".into(),
         }
     }
 }
@@ -95,6 +101,7 @@ impl Ajustes {
             texto: self.texto,
             pitido: Pitido::desde(&self.pitido).unwrap_or(Pitido::Pitido),
             calidad: Calidad::desde(&self.calidad).unwrap_or(Calidad::Normal),
+            idioma_voz: (self.idioma_voz != "auto" && !self.idioma_voz.is_empty()).then(|| self.idioma_voz.clone()),
             gpu: self.gpu,
         }
     }
@@ -293,6 +300,9 @@ struct Estado {
     en_curso: Mutex<Option<(String, PendienteGuardado)>>,
     /// la cola de la última vez ya se ha recuperado
     restaurado: std::sync::atomic::AtomicBool,
+    /// descarga del modelo de voz preciso en marcha / pedido de cancelarla
+    descargando: std::sync::atomic::AtomicBool,
+    cancelar_descarga: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Serialize)]
@@ -342,14 +352,136 @@ fn modelo_whisper(app: &AppHandle) -> Option<PathBuf> {
     app.path().resource_dir().ok().map(|d| d.join(NOMBRE_MODELO)).filter(|p| p.is_file()).or_else(buscar_modelo)
 }
 
+// ---------------------------------------------------------------------------
+// Modelo de voz preciso (Whisper "small"): se descarga una vez, si se pide
+// ---------------------------------------------------------------------------
+const NOMBRE_PRECISO: &str = "ggml-small-q5_1.bin";
+const URL_PRECISO: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
+const TAM_PRECISO: u64 = 190_085_487;
+const SHA_PRECISO: &str = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
+
+fn ruta_preciso(app: &AppHandle) -> PathBuf {
+    carpeta_datos(app).join("modelos").join(NOMBRE_PRECISO)
+}
+
+fn preciso_listo(ruta: &Path) -> bool {
+    std::fs::metadata(ruta).is_ok_and(|m| m.len() == TAM_PRECISO)
+}
+
+/// Descarga `url` en `destino` comprobando tamaño y huella SHA-256. Primero a
+/// un `.parte` y solo al final con su nombre: nunca queda un modelo a medias.
+fn descargar(
+    url: &str,
+    destino: &Path,
+    tam: u64,
+    sha: &str,
+    avance: &mut dyn FnMut(f32),
+    cancelado: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
+    let parte = destino.with_extension("parte");
+    if let Some(dir) = destino.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // el proxy del sistema (redes de empresa), salvo para direcciones locales
+    let local = ["://127.0.0.1", "://localhost", "://[::1]"].iter().any(|l| url.contains(l));
+    let agente = ureq::AgentBuilder::new().try_proxy_from_env(!local).build();
+    let respuesta = agente.get(url).call().map_err(|e| e.to_string())?;
+    let mut leer = respuesta.into_reader();
+    let mut archivo = std::io::BufWriter::new(std::fs::File::create(&parte).map_err(|e| e.to_string())?);
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut total = 0u64;
+    let resultado = (|| -> Result<(), String> {
+        loop {
+            if cancelado.load(Ordering::SeqCst) {
+                return Err("cancelado".into());
+            }
+            let n = leer.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+            archivo.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            total += n as u64;
+            avance((total as f32 / tam.max(1) as f32).min(1.0));
+        }
+        archivo.flush().map_err(|e| e.to_string())?;
+        let huella: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if total != tam || huella != sha {
+            return Err(format!("el archivo descargado no es el esperado ({total} bytes)"));
+        }
+        Ok(())
+    })();
+    drop(archivo);
+    match resultado {
+        Ok(()) => std::fs::rename(&parte, destino).map_err(|e| e.to_string()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&parte);
+            Err(e)
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AvanceDescarga {
+    avance: f32,
+}
+
+/// ¿Está ya descargado el modelo de voz preciso?
+#[tauri::command]
+fn modelo_preciso(app: AppHandle) -> bool {
+    preciso_listo(&ruta_preciso(&app))
+}
+
+/// Descarga el modelo de voz preciso (evento "descarga" con el avance).
+#[tauri::command]
+async fn descargar_modelo_preciso(app: AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let destino = ruta_preciso(&app);
+    if preciso_listo(&destino) {
+        return Ok(());
+    }
+    let estado = app.state::<Estado>();
+    if estado.descargando.swap(true, Ordering::SeqCst) {
+        return Err("ya se está descargando".into());
+    }
+    estado.cancelar_descarga.store(false, Ordering::SeqCst);
+    let app2 = app.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        let estado = app2.state::<Estado>();
+        let mut ultimo = -1.0f32;
+        let mut avance = |f: f32| {
+            if f - ultimo >= 0.005 || f >= 1.0 {
+                ultimo = f;
+                let _ = app2.emit("descarga", AvanceDescarga { avance: f });
+            }
+        };
+        descargar(URL_PRECISO, &destino, TAM_PRECISO, SHA_PRECISO, &mut avance, &estado.cancelar_descarga)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    estado.descargando.store(false, Ordering::SeqCst);
+    r
+}
+
+#[tauri::command]
+fn cancelar_descarga(estado: State<Estado>) {
+    estado.cancelar_descarga.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Los modelos se cargan la primera vez que hacen falta y se reutilizan.
 #[derive(Default)]
 struct Modelos {
     /// (confianza con la que se creó, detector)
     caras: Option<(f32, Box<dyn Detector>)>,
     texto: Option<Box<dyn Detector>>,
-    /// `Some(None)` = se buscó y no está
-    whisper: Option<Option<Whisper>>,
+    /// (modelo cargado, Whisper); `None` dentro = se buscó y no está
+    whisper: Option<(Option<PathBuf>, Option<Whisper>)>,
 }
 
 impl Modelos {
@@ -363,16 +495,22 @@ impl Modelos {
                 self.texto = Some(Box::new(modelo::crear_texto()?));
             }
         }
-        if tipo != Some(Tipo::Imagen) && op.pitido != Pitido::Ninguno && self.whisper.is_none() {
-            self.whisper = Some(match modelo_whisper(app) {
-                Some(m) => Some(Whisper::cargar(&m)?),
-                None => None,
-            });
+        if tipo != Some(Tipo::Imagen) && op.pitido != Pitido::Ninguno {
+            // el preciso si se ha elegido y está descargado; si no, el que viene con Ombra
+            let preciso = app.state::<Estado>().ajustes.lock().unwrap().modelo_voz == "preciso";
+            let ruta = Some(ruta_preciso(app)).filter(|r| preciso && preciso_listo(r)).or_else(|| modelo_whisper(app));
+            if self.whisper.as_ref().is_none_or(|(cargado, _)| *cargado != ruta) {
+                let w = match &ruta {
+                    Some(m) => Some(Whisper::cargar(m)?),
+                    None => None,
+                };
+                self.whisper = Some((ruta, w));
+            }
         }
         Ok(Detectores {
             caras: self.caras.as_ref().map(|(_, d)| &**d),
             texto: self.texto.as_deref(),
-            voz: self.whisper.as_ref().and_then(|w| w.as_ref()).map(|w| w as &dyn Transcriptor),
+            voz: self.whisper.as_ref().and_then(|(_, w)| w.as_ref()).map(|w| w as &dyn Transcriptor),
         })
     }
 }
@@ -1127,6 +1265,8 @@ fn main() {
                 vista: Mutex::new(None),
                 en_curso: Mutex::new(None),
                 restaurado: Default::default(),
+                descargando: Default::default(),
+                cancelar_descarga: Default::default(),
             });
             std::thread::Builder::new().name("ombra-trabajo".into()).spawn(move || hilo_trabajo(handle, cola))?;
             Ok(())
@@ -1145,6 +1285,9 @@ fn main() {
             guardar_revision,
             borrador_revision,
             seguir_zona,
+            modelo_preciso,
+            descargar_modelo_preciso,
+            cancelar_descarga,
             restaurar,
             miniatura,
             mostrar,
@@ -1158,6 +1301,50 @@ fn main() {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_descarga_comprueba_tamano_y_huella() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::AtomicBool;
+        let datos: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let huella = "f4c3aa6e3b02d1d6d6f24e4b6ac30b6a4ad7b8c35e18f0b1f1a6a3d5f0c2c1b0"; // falsa a propósito
+        let servidor = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let puerto = servidor.local_addr().unwrap().port();
+        let d2 = datos.clone();
+        std::thread::spawn(move || {
+            for c in servidor.incoming().take(2) {
+                let mut c = c.unwrap();
+                let mut peticion = [0u8; 1024];
+                let _ = c.read(&mut peticion);
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", d2.len());
+                let _ = c.write_all(&d2);
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("ombra-descarga-{}", std::process::id()));
+        let destino = dir.join("modelo.bin");
+        let url = format!("http://127.0.0.1:{puerto}/modelo.bin");
+        let no = AtomicBool::new(false);
+        // con una huella que no coincide, no se queda nada
+        let r = descargar(&url, &destino, datos.len() as u64, huella, &mut |_| {}, &no);
+        assert!(r.is_err() && !destino.exists() && !destino.with_extension("parte").exists());
+        // con la buena, se queda el archivo completo
+        use sha2::{Digest, Sha256};
+        let buena: String = Sha256::digest(&datos).iter().map(|b| format!("{b:02x}")).collect();
+        let mut ultimo = 0.0;
+        descargar(&url, &destino, datos.len() as u64, &buena, &mut |f| ultimo = f, &no).unwrap();
+        assert_eq!(std::fs::read(&destino).unwrap(), datos);
+        assert_eq!(ultimo, 1.0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Necesita internet: `cargo test -p ombra -- --ignored`
+    #[test]
+    #[ignore]
+    fn se_llega_a_hugging_face() {
+        let agente = ureq::AgentBuilder::new().try_proxy_from_env(true).build();
+        let r = agente.get(URL_PRECISO).set("Range", "bytes=0-1023").call().expect("no se llega a Hugging Face");
+        assert!(r.status() == 206 || r.status() == 200);
+    }
 
     #[test]
     fn base64_como_el_estandar() {
