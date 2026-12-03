@@ -2,7 +2,7 @@ name: Compilar
 
 # - En cada push y pull request: prueba y compila en Windows y Linux.
 # - Al subir una etiqueta vX.Y.Z (git tag v1.0.0 && git push --tags) además
-#   publica una "Release" con los 4 archivos descargables.
+#   publica una "Release" con los 5 archivos descargables.
 on:
   push:
     branches: [main]
@@ -23,6 +23,8 @@ jobs:
             triple: x86_64-pc-windows-msvc
           - os: ubuntu-22.04 # glibc antigua: el AppImage y el .deb funcionan en más distribuciones
             triple: x86_64-unknown-linux-gnu
+          - os: macos-14 # Apple Silicon (M1 y posteriores)
+            triple: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -58,8 +60,8 @@ jobs:
           sudo apt-get install -y nasm meson ninja-build pkg-config \
             libx264-dev libmp3lame-dev libopus-dev zlib1g-dev
 
-      - name: Compilar ffmpeg (Linux)
-        if: runner.os == 'Linux' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
+      - name: Compilar ffmpeg (Linux y Mac)
+        if: runner.os != 'Windows' && steps.cache-ffmpeg.outputs.cache-hit != 'true'
         run: bash scripts/ffmpeg-minimo.sh
 
       - uses: msys2/setup-msys2@v2
@@ -112,6 +114,8 @@ jobs:
             cp scripts/portable.txt portable/Ombra/portable.txt
             cp modelos/ggml-base-q8_0.bin portable/Ombra/ombra-whisper.bin
             (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            cp target/release/bundle/dmg/*.dmg "descargas/Ombra-$VERSION-Mac.dmg"
           else
             cp target/release/bundle/appimage/*.AppImage "descargas/Ombra-$VERSION-Linux-Portable.AppImage"
             cp target/release/bundle/deb/*.deb "descargas/Ombra-$VERSION-Linux-Instalador.deb"

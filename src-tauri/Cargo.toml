@@ -16,6 +16,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
+# con Ombra abierto, "Anonimizar con Ombra" manda los archivos a la ventana que ya hay
+tauri-plugin-single-instance = "2"
 # descargar (una vez, si se pide) el modelo de voz preciso
 ureq = { version = "2", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
 sha2 = "0.10"

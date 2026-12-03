@@ -300,6 +300,9 @@ struct Estado {
     en_curso: Mutex<Option<(String, PendienteGuardado)>>,
     /// la cola de la última vez ya se ha recuperado
     restaurado: std::sync::atomic::AtomicBool,
+    /// archivos recibidos antes de que la interfaz estuviera lista
+    iniciales: Mutex<Vec<PathBuf>>,
+    interfaz_lista: std::sync::atomic::AtomicBool,
     /// descarga del modelo de voz preciso en marcha / pedido de cancelarla
     descargando: std::sync::atomic::AtomicBool,
     cancelar_descarga: std::sync::atomic::AtomicBool,
@@ -773,8 +776,30 @@ fn anadir(app: AppHandle, estado: State<Estado>, rutas: Vec<String>) -> usize {
 /// Archivos pasados al abrir el programa ("Abrir con", arrastrar sobre el icono).
 #[tauri::command]
 fn archivos_iniciales(app: AppHandle, estado: State<Estado>) -> usize {
-    let rutas: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
+    let mut rutas: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
+    // los que llegaron antes de que la interfaz estuviera lista (Mac: "Abrir con")
+    rutas.append(&mut estado.iniciales.lock().unwrap());
+    estado.interfaz_lista.store(true, std::sync::atomic::Ordering::SeqCst);
     anadir_rutas(&app, &estado, rutas)
+}
+
+/// Archivos que llegan desde fuera ("Anonimizar con Ombra", "Abrir con"): a la
+/// cola si la interfaz ya está, o para cuando lo esté.
+fn recibir_archivos(app: &AppHandle, rutas: Vec<PathBuf>) {
+    let estado = app.state::<Estado>();
+    let rutas: Vec<PathBuf> = rutas.into_iter().filter(|p| p.exists()).collect();
+    if rutas.is_empty() {
+        return;
+    }
+    if estado.interfaz_lista.load(std::sync::atomic::Ordering::SeqCst) {
+        anadir_rutas(app, &estado, rutas);
+    } else {
+        estado.iniciales.lock().unwrap().extend(rutas);
+    }
+    if let Some(v) = app.get_webview_window("main") {
+        let _ = v.unminimize();
+        let _ = v.set_focus();
+    }
 }
 
 /// Cancela un archivo (o todos): en la cola, en marcha o esperando a la revisión.
@@ -1252,6 +1277,10 @@ fn version(app: AppHandle) -> String {
 
 fn main() {
     tauri::Builder::default()
+        // va primero: si Ombra ya está abierto, los archivos se mandan a esa ventana
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            recibir_archivos(app, argv.iter().skip(1).map(PathBuf::from).collect());
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -1265,6 +1294,8 @@ fn main() {
                 vista: Mutex::new(None),
                 en_curso: Mutex::new(None),
                 restaurado: Default::default(),
+                iniciales: Default::default(),
+                interfaz_lista: Default::default(),
                 descargando: Default::default(),
                 cancelar_descarga: Default::default(),
             });
@@ -1294,8 +1325,15 @@ fn main() {
             abrir,
             version
         ])
-        .run(tauri::generate_context!())
-        .expect("no se pudo iniciar Ombra");
+        .build(tauri::generate_context!())
+        .expect("no se pudo iniciar Ombra")
+        .run(|_app, _evento| {
+            // Mac: "Abrir con Ombra" llega como evento, no como argumentos
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _evento {
+                recibir_archivos(_app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect());
+            }
+        });
 }
 
 #[cfg(test)]

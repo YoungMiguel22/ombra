@@ -34,6 +34,11 @@ if [ ! -f "$WHISPER" ] || [ "$(tam "$WHISPER")" -lt 50000000 ]; then
 fi
 
 case "$TRIPLE" in
+  *apple-darwin*)
+    # no hay ffmpeg ya compilado para Mac: se compila el recortado
+    if [ ! -s "src-tauri/binaries/ombra-ffmpeg-$TRIPLE" ]; then bash scripts/ffmpeg-minimo.sh; fi
+    echo "Listo: modelos/ y src-tauri/binaries/"
+    exit 0 ;;
   *windows*) EXT=".exe"; PAQUETE="ffmpeg-master-latest-win64-gpl.zip" ;;
   x86_64*linux*) EXT=""; PAQUETE="ffmpeg-master-latest-linux64-gpl.tar.xz" ;;
   aarch64*linux*) EXT=""; PAQUETE="ffmpeg-master-latest-linuxarm64-gpl.tar.xz" ;;

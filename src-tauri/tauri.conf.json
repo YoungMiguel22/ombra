@@ -63,6 +63,11 @@
         },
         "installerHooks": "nsis/hooks.nsh"
       }
+    },
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/ombra.desktop"
+      }
     }
   }
 }

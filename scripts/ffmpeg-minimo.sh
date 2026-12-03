@@ -4,6 +4,7 @@
 #
 #   Linux:   bash scripts/ffmpeg-minimo.sh
 #   Windows: dentro de MSYS2 (entorno MINGW64): bash scripts/ffmpeg-minimo.sh
+#   Mac:     bash scripts/ffmpeg-minimo.sh
 #
 # Deja ombra-ffmpeg-<triple> y ombra-ffprobe-<triple> en src-tauri/binaries/.
 # Dependencias:
@@ -12,6 +13,7 @@
 #     (x264, lame y opus estáticos de apt; dav1d se compila aquí y las
 #     cabeceras de NVENC se descargan si las del sistema son antiguas)
 #   MSYS2: lo instala este mismo script con pacman
+#   Mac: con Homebrew (lo instala este mismo script)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RAIZ="$PWD"
@@ -24,11 +26,12 @@ OBRA="${OMBRA_OBRA:-$RAIZ/target/ffmpeg-minimo}"
 PREFIJO="$OBRA/prefijo"
 mkdir -p "$OBRA" "$PREFIJO" src-tauri/binaries
 export PKG_CONFIG_PATH="$PREFIJO/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-NUCLEOS="$(nproc 2>/dev/null || echo 4)"
+NUCLEOS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 
 case "$(uname -s)" in
   MINGW* | MSYS*) SISTEMA=windows; TRIPLE=x86_64-pc-windows-msvc; EXT=.exe ;;
   Linux) SISTEMA=linux; TRIPLE="$(uname -m)-unknown-linux-gnu"; EXT="" ;;
+  Darwin) SISTEMA=mac; TRIPLE="$(uname -m | sed 's/arm64/aarch64/')-apple-darwin"; EXT="" ;;
   *) echo "Sistema no soportado: $(uname -s)"; exit 1 ;;
 esac
 
@@ -37,6 +40,8 @@ descargar() { # url destino
 }
 
 # --- dependencias ------------------------------------------------------------
+# tarjeta gráfica: NVIDIA (NVENC) en Windows y Linux; VideoToolbox en Mac
+GPU=(--enable-ffnvcodec --enable-nvenc)
 EXTRA_GPU=()
 if [ "$SISTEMA" = windows ]; then
   pacman -S --needed --noconfirm \
@@ -49,6 +54,11 @@ if [ "$SISTEMA" = windows ]; then
   # LAME 4 (MSYS2) usa mpg123, que a su vez necesita shlwapi: al enlazar estático hay que nombrarlas
   ESTATICO=(--extra-ldflags=-static --extra-ldexeflags=-static "--extra-libs=-lmpg123 -lshlwapi")
 else
+  if [ "$SISTEMA" = mac ]; then
+    # Homebrew: x264, lame y opus traen su versión estática (.a); dav1d se compila aquí
+    brew install nasm pkg-config meson ninja x264 lame opus
+    GPU=(--enable-videotoolbox --enable-encoder=h264_videotoolbox)
+  fi
   if [ ! -f "$PREFIJO/lib/libdav1d.a" ]; then
     descargar "https://code.videolan.org/videolan/dav1d/-/archive/$VERSION_DAV1D/dav1d-$VERSION_DAV1D.tar.gz" "$OBRA/dav1d.tar.gz"
     rm -rf "$OBRA/dav1d" && mkdir "$OBRA/dav1d" && tar -xzf "$OBRA/dav1d.tar.gz" -C "$OBRA/dav1d" --strip-components=1
@@ -57,15 +67,23 @@ else
       ninja -C build install)
   fi
   # cabeceras de NVENC: las del sistema (libffmpeg-nvenc-dev) si son nuevas; si no, se descargan
-  if ! pkg-config --exists "ffnvcodec >= 12.1.14.0" && [ ! -f "$PREFIJO/include/ffnvcodec/nvEncodeAPI.h" ]; then
+  if [ "$SISTEMA" = linux ] && ! pkg-config --exists "ffnvcodec >= 12.1.14.0" &&
+    [ ! -f "$PREFIJO/include/ffnvcodec/nvEncodeAPI.h" ]; then
     descargar "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/$VERSION_NVENC" "$OBRA/nvenc.tar.gz"
     rm -rf "$OBRA/nvenc" && mkdir "$OBRA/nvenc" && tar -xzf "$OBRA/nvenc.tar.gz" -C "$OBRA/nvenc" --strip-components=1
     make -C "$OBRA/nvenc" install PREFIX="$PREFIJO"
   fi
   # las librerías de apt, estáticas: se copian sus .a aquí para que el enlazador
   # no coja las .so (que no estarían en el equipo de quien instala Ombra)
-  for lib in x264 mp3lame opus z; do
-    a="$(find /usr/lib /usr/lib64 -name "lib$lib.a" 2>/dev/null | head -n 1)"
+  # (en Mac, zlib es del sistema y siempre está)
+  LIBS=(x264 mp3lame opus z)
+  DIRS=(/usr/lib /usr/lib64)
+  if [ "$SISTEMA" = mac ]; then
+    LIBS=(x264 mp3lame opus)
+    DIRS=("$(brew --prefix)/lib" "$(brew --prefix)/opt")
+  fi
+  for lib in "${LIBS[@]}"; do
+    a="$(find -L "${DIRS[@]}" -name "lib$lib.a" 2>/dev/null | head -n 1)"
     [ -n "$a" ] || { echo "Falta lib$lib.a (instala su paquete -dev)"; exit 1; }
     cp "$a" "$PREFIJO/lib/"
   done
@@ -108,7 +126,7 @@ cd "$OBRA/ffmpeg"
   --enable-ffmpeg --enable-ffprobe --disable-ffplay \
   --enable-avdevice --enable-avfilter --enable-swscale --enable-swresample \
   --enable-zlib --enable-libx264 --enable-libmp3lame --enable-libopus --enable-libdav1d \
-  --enable-ffnvcodec --enable-nvenc "${EXTRA_GPU[@]}" \
+  "${GPU[@]}" "${EXTRA_GPU[@]}" \
   --enable-protocol=file,pipe --enable-indev=lavfi \
   --enable-demuxer="$(lista "${DEMUXERS[@]}")" \
   --enable-muxer="$(lista "${MUXERS[@]}")" \

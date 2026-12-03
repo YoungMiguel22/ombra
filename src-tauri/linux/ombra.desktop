@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories={{categories}}
+Comment={{comment}}
+Exec={{exec}} %F
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application
+MimeType=image/jpeg;image/png;image/webp;image/tiff;image/bmp;image/heic;image/heif;image/avif;image/gif;video/mp4;video/quicktime;video/x-m4v;video/x-matroska;video/x-msvideo;video/webm;video/x-ms-wmv;video/3gpp;video/mp2t;video/mpeg;audio/mpeg;audio/x-wav;audio/wav;audio/mp4;audio/x-m4a;audio/aac;audio/ogg;audio/opus;audio/flac;audio/x-ms-wma;audio/amr;

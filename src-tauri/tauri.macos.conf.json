@@ -1,0 +1,70 @@
+{
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "heic",
+          "heif",
+          "avif"
+        ],
+        "name": "Foto",
+        "description": "Foto",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "mp4",
+          "mov",
+          "m4v",
+          "mkv",
+          "avi",
+          "webm",
+          "wmv",
+          "3gp",
+          "mts",
+          "m2ts",
+          "mpg",
+          "mpeg",
+          "gif"
+        ],
+        "name": "Vídeo",
+        "description": "Vídeo",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "mp3",
+          "wav",
+          "m4a",
+          "aac",
+          "ogg",
+          "opus",
+          "flac",
+          "wma",
+          "amr"
+        ],
+        "name": "Audio",
+        "description": "Audio",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}
