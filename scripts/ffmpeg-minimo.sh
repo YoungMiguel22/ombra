@@ -127,7 +127,7 @@ cd "$OBRA/ffmpeg"
   --enable-ffmpeg --enable-ffprobe --disable-ffplay \
   --enable-avdevice --enable-avfilter --enable-swscale --enable-swresample \
   --enable-zlib --enable-libx264 --enable-libmp3lame --enable-libopus --enable-libdav1d \
-  "${GPU[@]}" "${EXTRA_GPU[@]}" \
+  "${GPU[@]}" ${EXTRA_GPU[@]+"${EXTRA_GPU[@]}"} \
   --enable-protocol=file,pipe --enable-indev=lavfi \
   --enable-demuxer="$(lista "${DEMUXERS[@]}")" \
   --enable-muxer="$(lista "${MUXERS[@]}")" \
