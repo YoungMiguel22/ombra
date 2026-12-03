@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Built with <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows and Linux · portable and installable ·
+  Built with <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows, Mac and Linux · portable and installable ·
   in Catalan, Spanish and English
 </p>
 
@@ -48,6 +48,9 @@
 | Quality *(more options)* | Normal · High · Small file (to send by message or email) |
 | Graphics card *(more options)* | Use it (NVIDIA or AMD; faster videos) · No |
 | Sensitivity *(more options)* | Low (fewer wrong boxes) · Normal · High (finds more faces) |
+| Transcription *(more options)* | Basic (included) · Accurate (downloaded once, 190 MB; better with names and Catalan) |
+| Spoken language *(more options)* | Detect · Català · Castellano · English |
+| Check for updates *(more options)* | Yes · No |
 
 ## Formats
 
@@ -70,7 +73,10 @@ When a file has been analysed, the review screen opens with everything Ombra fou
   visible (the interviewer, the name of a shop that doesn't matter…) with one click on the list
   or on the image.
 - **Cover anything else** by dragging over the image: a tattoo, a uniform, an object… In videos,
-  each added area can cover the whole clip or only a stretch of it (*Starts here* / *Ends here*).
+  each added area can cover the whole clip or only a stretch of it (*Starts here* / *Ends here*), and
+  it can **follow the movement** of what is under it (a passing licence plate, someone walking).
+- **Merge faces**: if the same person appears twice and shows up as two faces, merge them and
+  decide only once.
 - **What is said**, word by word, with the suggested words already marked. Click a word to cover it
   or leave it. In videos, the word being said at each moment is underlined.
 - **Timeline** (videos): it shows when each face and text appears, what will be covered and when
@@ -78,7 +84,8 @@ When a file has been analysed, the review screen opens with everything Ombra fou
   second).
 - **How it is covered** can be changed for each file without touching the general settings.
 
-Audio files open straight on what is said. *Save* applies what you decided; if more files are
+Your decisions are saved as you go: if you close Ombra with files half-done or waiting for review,
+they are still there when you open it again. Audio files open straight on what is said. *Save* applies what you decided; if more files are
 waiting, the next one opens. When you choose **Save directly** in the settings, everything found
 and every suggested word is covered without asking: handy for large batches. With many files
 waiting, *Save all* in the list saves them all at once.
@@ -116,6 +123,7 @@ On the **[Releases](../../releases)** page:
 |---|---|---|
 | **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
+| **Mac** (Apple Silicon) | `Ombra-x.y.z-Mac.dmg` | — |
 
 - **Windows portable**: unzip it anywhere (a USB stick works too) and open `Ombra.exe`.
   Settings are stored in `Ombra-datos`, next to it: it leaves no trace on the computer. Keep
@@ -123,6 +131,16 @@ On the **[Releases](../../releases)** page:
   It uses WebView2, which comes with Windows 10 and 11.
 - **Linux AppImage**: `chmod +x Ombra-*.AppImage` and double-click it.
 - **Linux .deb**: `sudo apt install ./Ombra-*-Linux-Instalador.deb`
+- **Mac**: open the `.dmg` and drag Ombra to Applications. As it is not signed by Apple, macOS
+  won't open it the first time: go to *System Settings → Privacy & Security* and click *Open Anyway*.
+
+**From the file explorer:** on Windows, right-clicking a photo, video, audio file or folder offers
+*Anonymize with Ombra* (on Windows 11, under *Show more options*). On Mac and Linux, Ombra appears
+in *Open with*.
+
+**Updates:** on start, Ombra checks GitHub for a new version and lets you know. The Windows
+installer, the Mac version and the AppImage update themselves with one click; the portable versions
+and the `.deb` take you to the downloads page. It can be turned off in *More options*.
 
 ## Why Rust and Tauri
 
@@ -133,7 +151,7 @@ On the **[Releases](../../releases)** page:
 | Processing | native code, all cores | JavaScript, one core |
 
 The interface uses the web engine that already comes with the system (WebView2 on Windows,
-WebKitGTK on Linux). The face and text detectors run with [tract](https://github.com/sonos/tract),
+WebKit on Mac, WebKitGTK on Linux). The face and text detectors run with [tract](https://github.com/sonos/tract),
 pure-Rust ONNX: no DLLs are needed and the models are embedded in the executable. Speech is
 transcribed with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compiled into the program.
 Two pieces are shipped next to it: the **Whisper speech model** (~80 MB) and **ffmpeg**, to read

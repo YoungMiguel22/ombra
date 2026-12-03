@@ -19,6 +19,10 @@ const api = {
   guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
   borradorRevision: (id, borrador) => invoke("borrador_revision", { id, borrador }),
   restaurar: () => invoke("restaurar"),
+  buscarActualizacion: () => invoke("buscar_actualizacion"),
+  instalarActualizacion: () => invoke("instalar_actualizacion"),
+  abrirDescargas: () => invoke("abrir_descargas"),
+  alActualizar: (cb) => tauri.event.listen("actualizacion", (e) => cb(e.payload)),
   modeloPreciso: () => invoke("modelo_preciso"),
   descargarModeloPreciso: () => invoke("descargar_modelo_preciso"),
   cancelarDescarga: () => invoke("cancelar_descarga"),
@@ -282,6 +286,48 @@ function avisar(t) {
   setTimeout(() => li.remove(), 5000);
 }
 
+// ------------------------------------------------------------------ actualizaciones
+let actualizacion = null;
+
+function pintarActualizacion(avance = null) {
+  const caja = $("actualizacion");
+  caja.hidden = !actualizacion;
+  if (!actualizacion) return;
+  $("actualizacionTexto").textContent =
+    avance == null
+      ? t("hayVersion", { version: actualizacion.version })
+      : t("actualizando", { pct: `${Math.round(avance * 100)} %` });
+  $("actualizacionSi").textContent = actualizacion.automatica ? t("actualizar") : t("descargarVersion");
+  $("actualizacionSi").disabled = avance != null;
+  $("actualizacionNo").hidden = avance != null;
+}
+
+async function prepararActualizaciones() {
+  $("actualizacionNo").addEventListener("click", () => {
+    actualizacion = null;
+    pintarActualizacion();
+  });
+  $("actualizacionSi").addEventListener("click", async () => {
+    if (!actualizacion.automatica) return api.abrirDescargas();
+    pintarActualizacion(0);
+    try {
+      await api.instalarActualizacion(); // al terminar, Ombra se reinicia solo
+    } catch (err) {
+      pintarActualizacion();
+      avisar(`${t("actFallida")} ${err}`);
+    }
+  });
+  await api.alActualizar((p) => pintarActualizacion(p.avance));
+  // un poco después de abrir, para no retrasar el arranque
+  setTimeout(async () => {
+    actualizacion = await api.buscarActualizacion().catch(() => null);
+    if (actualizacion) {
+      pintarActualizacion();
+      anunciar(t("hayVersion", { version: actualizacion.version }));
+    }
+  }, 3000);
+}
+
 // ------------------------------------------------------------------ modelo de voz preciso
 const modelo = { estado: "basico", avance: 0 };
 
@@ -510,6 +556,7 @@ function cambiarIdioma(codigo) {
   for (const e of items.values()) pintarItem(e);
   pintarResumen();
   pintarModelo();
+  pintarActualizacion();
   if (rev.datos) pintarRevisionCompleta();
 }
 
@@ -1352,6 +1399,7 @@ async function iniciar() {
     if (modelo.estado === "descargando") pintarModelo();
   });
   comprobarModelo();
+  prepararActualizaciones();
   // "Más opciones" se queda abierto o cerrado como se dejó
   const mas = document.querySelector(".mas-ajustes");
   try {

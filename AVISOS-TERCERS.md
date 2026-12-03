@@ -11,6 +11,7 @@ Ombra (llicència MIT) fa servir o es distribueix juntament amb aquests componen
 | [tract](https://github.com/sonos/tract) | Executa els models de cares i de text | MIT / Apache 2.0 |
 | [Whisper](https://github.com/openai/whisper) (model «base», en el format de [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) | Model que transcriu la veu per trobar dades personals (`ombra-whisper.bin`) | MIT |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) i [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Executen el model de veu | MIT / Unlicense |
+| [ureq](https://github.com/algesten/ureq) i [sha2](https://github.com/RustCrypto/hashes) | Baixar i comprovar el model de veu precís (opcional: Whisper «small», MIT) | MIT / Apache 2.0 |
 | [image](https://github.com/image-rs/image) | Llegir i desar fotos | MIT / Apache 2.0 |
 | [Tauri](https://tauri.app) | Finestra de l'aplicació | MIT / Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org/) (compilació pròpia i retallada: `scripts/ffmpeg-minimo.sh`) | Llegir i desar vídeo i àudio (`ombra-ffmpeg`, `ombra-ffprobe`) | GPL v3 |

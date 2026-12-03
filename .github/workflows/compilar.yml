@@ -23,7 +23,7 @@ jobs:
             triple: x86_64-pc-windows-msvc
           - os: ubuntu-22.04 # glibc antigua: el AppImage y el .deb funcionan en más distribuciones
             triple: x86_64-unknown-linux-gnu
-          - os: macos-14 # Apple Silicon (M1 y posteriores)
+          - os: macos-latest # Apple Silicon (M1 y posteriores)
             triple: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
@@ -98,15 +98,29 @@ jobs:
         run: cargo install tauri-cli --version "^2" --locked
 
       - name: Compilar la aplicación
-        run: cargo tauri build
+        shell: bash
+        env:
+          # clave para firmar las actualizaciones automáticas (secreto del repositorio)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "::warning::Falta el secreto TAURI_SIGNING_PRIVATE_KEY: esta versión no llegará como actualización automática"
+            cargo tauri build
+          fi
 
       - name: Preparar descargas
         shell: bash
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          mkdir -p descargas
+          mkdir -p descargas firmas
+          # firma de una actualización (si se compiló con la clave): firmas/<nombre>.sig
+          firma() { if [ -f "$1.sig" ]; then cp "$1.sig" "firmas/$2.sig"; fi; }
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp target/release/bundle/nsis/*-setup.exe "descargas/Ombra-$VERSION-Windows-Instalador.exe"
+            firma "$(ls target/release/bundle/nsis/*-setup.exe | head -n 1)" "Ombra-$VERSION-Windows-Instalador.exe"
             mkdir -p portable/Ombra
             cp target/release/ombra.exe portable/Ombra/Ombra.exe
             cp target/release/ombra-ffmpeg.exe portable/Ombra/
@@ -116,16 +130,25 @@ jobs:
             (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)
           elif [ "${{ runner.os }}" = "macOS" ]; then
             cp target/release/bundle/dmg/*.dmg "descargas/Ombra-$VERSION-Mac.dmg"
+            # paquete para la actualización automática (solo si se firmó)
+            PAQ="$(ls target/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1)"
+            if [ -n "$PAQ" ] && [ -f "$PAQ.sig" ]; then
+              cp "$PAQ" "descargas/Ombra-$VERSION-Mac.app.tar.gz"
+              firma "$PAQ" "Ombra-$VERSION-Mac.app.tar.gz"
+            fi
           else
             cp target/release/bundle/appimage/*.AppImage "descargas/Ombra-$VERSION-Linux-Portable.AppImage"
+            firma "$(ls target/release/bundle/appimage/*.AppImage | head -n 1)" "Ombra-$VERSION-Linux-Portable.AppImage"
             cp target/release/bundle/deb/*.deb "descargas/Ombra-$VERSION-Linux-Instalador.deb"
           fi
-          ls -la descargas
+          ls -la descargas firmas
 
       - uses: actions/upload-artifact@v4
         with:
           name: ombra-${{ matrix.triple }}
-          path: descargas/*
+          path: |
+            descargas/*
+            firmas/*
           if-no-files-found: error
 
   publicar:
@@ -133,12 +156,18 @@ jobs:
     needs: compilar
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
-          path: descargas
+          path: todo
           merge-multiple: true
+
+      # lo que lee Ombra para saber si hay una versión nueva (si las descargas van firmadas)
+      - name: latest.json
+        run: python3 scripts/latest-json.py todo/firmas "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" todo/descargas/latest.json
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: descargas/*
+          files: todo/descargas/*
           generate_release_notes: true

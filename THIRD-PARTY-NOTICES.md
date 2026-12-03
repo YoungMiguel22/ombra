@@ -11,6 +11,7 @@ Ombra (MIT license) uses or is distributed with these components:
 | [tract](https://github.com/sonos/tract) | Runs the face and text models | MIT / Apache 2.0 |
 | [Whisper](https://github.com/openai/whisper) ("base" model, in [whisper.cpp](https://github.com/ggml-org/whisper.cpp) format) | Speech model that transcribes voices to find personal data (`ombra-whisper.bin`) | MIT |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Run the speech model | MIT / Unlicense |
+| [ureq](https://github.com/algesten/ureq) and [sha2](https://github.com/RustCrypto/hashes) | Download and check the accurate speech model (optional: Whisper "small", MIT) | MIT / Apache 2.0 |
 | [image](https://github.com/image-rs/image) | Reading and writing photos | MIT / Apache 2.0 |
 | [Tauri](https://tauri.app) | Application window | MIT / Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org/) (own trimmed-down build: `scripts/ffmpeg-minimo.sh`) | Reading and writing video and audio (`ombra-ffmpeg`, `ombra-ffprobe`) | GPL v3 |

@@ -63,6 +63,8 @@ struct Ajustes {
     modelo_voz: String,
     /// idioma de lo que se dice: "auto", "ca", "es", "en"...
     idioma_voz: String,
+    /// mirar al abrir si hay una versión nueva (en GitHub)
+    buscar_actualizaciones: bool,
 }
 
 impl Default for Ajustes {
@@ -86,6 +88,7 @@ impl Default for Ajustes {
             avisar: true,
             modelo_voz: "basico".into(),
             idioma_voz: "auto".into(),
+            buscar_actualizaciones: true,
         }
     }
 }
@@ -107,11 +110,16 @@ impl Ajustes {
     }
 }
 
-/// Versión portable: si junto al .exe hay un archivo `portable.txt`, los
-/// ajustes se guardan ahí al lado (no deja rastro en el equipo).
+/// ¿Es la versión portable? (junto al .exe hay un archivo `portable.txt`)
+fn es_portable() -> bool {
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("portable.txt").exists())).unwrap_or(false)
+}
+
+/// Versión portable: los ajustes se guardan al lado del programa (no deja
+/// rastro en el equipo).
 fn carpeta_datos(app: &AppHandle) -> PathBuf {
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        if dir.join("portable.txt").exists() {
+    if es_portable() {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
             return dir.join("Ombra-datos");
         }
     }
@@ -475,6 +483,70 @@ async fn descargar_modelo_preciso(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn cancelar_descarga(estado: State<Estado>) {
     estado.cancelar_descarga.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+// ---------------------------------------------------------------------------
+// Actualizaciones (GitHub Releases, firmadas)
+// ---------------------------------------------------------------------------
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActualizacionUi {
+    version: String,
+    notas: Option<String>,
+    /// se puede instalar desde Ombra (si no, solo se avisa y se descarga a mano)
+    automatica: bool,
+}
+
+/// Las versiones portables y el .deb no se pueden actualizar solos.
+fn se_actualiza_sola() -> bool {
+    if es_portable() {
+        return false;
+    }
+    if cfg!(target_os = "linux") {
+        return std::env::var_os("APPIMAGE").is_some();
+    }
+    true
+}
+
+/// ¿Hay una versión nueva? `None` si no, si no se quiere mirar o si no se puede saber.
+#[tauri::command]
+async fn buscar_actualizacion(app: AppHandle) -> Option<ActualizacionUi> {
+    use tauri_plugin_updater::UpdaterExt;
+    if !app.state::<Estado>().ajustes.lock().unwrap().buscar_actualizaciones {
+        return None;
+    }
+    let u = app.updater().ok()?.check().await.ok()??;
+    Some(ActualizacionUi { version: u.version.clone(), notas: u.body.clone(), automatica: se_actualiza_sola() })
+}
+
+/// Descarga e instala la versión nueva (evento "actualizacion" con el avance) y reinicia.
+#[tauri::command]
+async fn instalar_actualizacion(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(u) = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let mut bajado = 0usize;
+    let app2 = app.clone();
+    u.download_and_install(
+        move |trozo, total| {
+            bajado += trozo;
+            let avance = total.map_or(0.0, |t| bajado as f32 / t.max(1) as f32);
+            let _ = app2.emit("actualizacion", AvanceDescarga { avance });
+        },
+        || {},
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    app.restart();
+}
+
+/// Abre en el navegador la página de descargas (para las versiones que no se actualizan solas).
+#[tauri::command]
+fn abrir_descargas(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url("https://github.com/YoungMiguel22/ombra/releases/latest", None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// Los modelos se cargan la primera vez que hacen falta y se reutilizan.
@@ -1284,6 +1356,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let cola = Arc::new(Cola::default());
@@ -1319,6 +1392,9 @@ fn main() {
             modelo_preciso,
             descargar_modelo_preciso,
             cancelar_descarga,
+            buscar_actualizacion,
+            instalar_actualizacion,
+            abrir_descargas,
             restaurar,
             miniatura,
             mostrar,

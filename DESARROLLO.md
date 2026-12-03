@@ -61,10 +61,26 @@ scripts/ffmpeg-minimo.sh compila el ffmpeg recortado que usan los instaladores
 
 ## Publicar una versión
 
-Las compilaciones las hace GitHub Actions (`.github/workflows/compilar.yml`) en Windows y Linux.
+Las compilaciones las hace GitHub Actions (`.github/workflows/compilar.yml`) en Windows, Linux y Mac
+(Apple Silicon). ffmpeg se compila recortado con `scripts/ffmpeg-minimo.sh` y queda en caché.
 
 1. Cambia la versión en `Cargo.toml` (`[workspace.package]`) y en `src-tauri/tauri.conf.json`.
-2. `git commit -am "Versión 1.1.0"`
-3. `git tag v1.1.0 && git push && git push --tags`
+2. `git commit -am "Versión X.Y.Z"` y `git push`.
+3. `git tag -a vX.Y.Z -m "Ombra X.Y.Z"` y `git push origin vX.Y.Z` (o crear la versión desde la
+   web de GitHub con esa etiqueta).
 
-En unos minutos aparecen los 4 archivos descargables en **Releases**.
+En unos 40 minutos aparecen en **Releases** los archivos descargables: instalador y portable de
+Windows, `.deb` y AppImage de Linux, `.dmg` de Mac y, si las actualizaciones van firmadas,
+`latest.json`.
+
+## Actualizaciones automáticas
+
+Ombra consulta `latest.json` en la última versión publicada. Cada actualización va firmada: la clave
+pública está en `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) y la privada tiene que estar
+en el secreto del repositorio **`TAURI_SIGNING_PRIVATE_KEY`** (Settings → Secrets and variables →
+Actions), sin contraseña. Sin ese secreto todo se compila igual, pero esa versión no llega como
+actualización automática.
+
+Guarda la clave privada en un sitio seguro: si se pierde, hay que generar otra pareja
+(`cargo tauri signer generate`), cambiar la pública en `tauri.conf.json` y quien tenga una versión
+anterior tendrá que instalar la nueva a mano una vez.

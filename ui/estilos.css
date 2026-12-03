@@ -633,3 +633,16 @@ kbd {
 .estado-modelo[hidden] { display: none; }
 .estado-modelo .barra { flex-basis: 100%; margin-top: 0; }
 .estado-modelo .btn { padding: 2px 10px; font-size: 12px; }
+
+/* ---------- aviso de versión nueva ---------- */
+.actualizacion {
+  display: flex; align-items: center; gap: 12px; margin: 4px 28px 0; padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--acento) 45%, transparent); border-radius: 12px;
+  background: color-mix(in srgb, var(--acento) 10%, var(--panel));
+}
+.actualizacion[hidden] { display: none; }
+.actualizacion svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--acento); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.actualizacion span { flex: 1; }
+.actualizacion-botones { display: flex; gap: 6px; }
+/* con ventanas bajas y "Más opciones" abierto, el contenido se desplaza */
+main { overflow-y: auto; }

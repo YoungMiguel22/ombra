@@ -83,7 +83,8 @@ else
     DIRS=("$(brew --prefix)/lib" "$(brew --prefix)/opt")
   fi
   for lib in "${LIBS[@]}"; do
-    a="$(find -L "${DIRS[@]}" -name "lib$lib.a" 2>/dev/null | head -n 1)"
+    # (find falla en carpetas que no puede leer: da igual, solo interesa lo que encuentre)
+    a="$( (find -L "${DIRS[@]}" -name "lib$lib.a" 2>/dev/null || true) | head -n 1)"
     [ -n "$a" ] || { echo "Falta lib$lib.a (instala su paquete -dev)"; exit 1; }
     cp "$a" "$PREFIJO/lib/"
   done

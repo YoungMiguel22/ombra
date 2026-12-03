@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Hecho en <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows y Linux · portable e instalable ·
+  Hecho en <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows, Mac y Linux · portable e instalable ·
   en català, castellano e inglés
 </p>
 
@@ -49,6 +49,9 @@
 | Calidad *(más opciones)* | Normal · Alta · Archivo pequeño (para enviar por mensaje o correo) |
 | Tarjeta gráfica *(más opciones)* | Usarla (NVIDIA o AMD; vídeos más rápidos) · No |
 | Sensibilidad *(más opciones)* | Baja (menos recuadros equivocados) · Normal · Alta (encuentra más caras) |
+| Transcripción *(más opciones)* | Básica (incluida) · Precisa (se descarga una vez, 190 MB; entiende mejor nombres y catalán) |
+| Idioma de lo que se dice *(más opciones)* | Detectar · Català · Castellano · English |
+| Buscar actualizaciones *(más opciones)* | Sí · No |
 
 ## Formatos
 
@@ -73,7 +76,10 @@ encontrado:
   imagen.
 - **Tapa cualquier otra cosa** arrastrando sobre la imagen: un tatuaje, un uniforme, un objeto…
   En los vídeos, cada zona añadida puede tapar todo el vídeo o solo un tramo (*Empieza aquí* /
-  *Termina aquí*).
+  *Termina aquí*), y puede **seguir el movimiento** de lo que hay debajo (una matrícula que pasa,
+  alguien que camina).
+- **Unir caras**: si la misma persona sale dos veces y aparece como dos caras, se unen y se decide
+  una sola vez.
 - **Lo que se dice**, palabra a palabra, con las sugeridas ya marcadas. Pulsa una palabra para
   taparla o dejarla. En los vídeos se subraya la palabra que se dice en cada momento.
 - **Línea de tiempo** (vídeos): muestra cuándo sale cada cara y cada texto, qué se tapa y cuándo
@@ -81,7 +87,8 @@ encontrado:
   flecha = un segundo).
 - **Cómo se tapa** se puede cambiar en cada archivo sin tocar los ajustes generales.
 
-Los audios se abren directamente en lo que se dice. *Guardar* aplica lo que has decidido; si hay
+Lo que decides se va guardando: si cierras Ombra con archivos a medias o pendientes de revisar, al
+volver a abrirlo siguen ahí. Los audios se abren directamente en lo que se dice. *Guardar* aplica lo que has decidido; si hay
 más archivos esperando, se abre el siguiente. Si en los ajustes eliges **Guardar directamente**,
 se tapa todo lo encontrado y todas las palabras sugeridas sin preguntar: útil para lotes grandes.
 Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
@@ -119,6 +126,7 @@ En **[Releases](../../releases)**:
 |---|---|---|
 | **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
+| **Mac** (Apple Silicon) | `Ombra-x.y.z-Mac.dmg` | — |
 
 - **Windows portable**: descomprime el `.zip` donde quieras (también en un USB) y abre
   `Ombra.exe`. Los ajustes se guardan en `Ombra-datos`, al lado: no deja rastro en el PC. Deja
@@ -126,6 +134,17 @@ En **[Releases](../../releases)**:
   Usa WebView2, que ya viene con Windows 10 y 11.
 - **Linux AppImage**: `chmod +x Ombra-*.AppImage` y doble clic.
 - **Linux .deb**: `sudo apt install ./Ombra-*-Linux-Instalador.deb`
+- **Mac**: abre el `.dmg` y arrastra Ombra a Aplicaciones. Como no está firmado por Apple, la
+  primera vez macOS no deja abrirlo: ve a *Ajustes del Sistema → Privacidad y seguridad* y pulsa
+  *Abrir igualmente*.
+
+**Desde el explorador de archivos:** en Windows, el botón derecho sobre una foto, un vídeo, un audio
+o una carpeta tiene *Anonimizar con Ombra* (en Windows 11, dentro de *Mostrar más opciones*). En Mac
+y Linux, Ombra aparece en *Abrir con*.
+
+**Actualizaciones:** al abrir, Ombra mira en GitHub si hay una versión nueva y lo avisa. El
+instalador de Windows, el Mac y el AppImage se actualizan solos con un clic; las versiones portables
+y el `.deb` llevan a la página de descargas. Se puede desactivar en *Más opciones*.
 
 ## Por qué Rust y Tauri
 
@@ -135,7 +154,7 @@ En **[Releases](../../releases)**:
 | Memoria en reposo | ~40–80 MB | ~200–300 MB |
 | Procesado | código nativo, todos los núcleos | JavaScript, un núcleo |
 
-La interfaz usa el motor web que ya trae el sistema (WebView2 en Windows, WebKitGTK en Linux).
+La interfaz usa el motor web que ya trae el sistema (WebView2 en Windows, WebKit en Mac, WebKitGTK en Linux).
 Los detectores de caras y de texto se ejecutan con [tract](https://github.com/sonos/tract), ONNX
 en Rust puro: no hace falta ninguna DLL y los modelos van incrustados en el ejecutable. La voz se
 transcribe con [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compilado dentro del

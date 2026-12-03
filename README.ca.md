@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Fet amb <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows i Linux · portable i instal·lable ·
+  Fet amb <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows, Mac i Linux · portable i instal·lable ·
   en català, castellà i anglès
 </p>
 
@@ -48,6 +48,9 @@
 | Qualitat *(més opcions)* | Normal · Alta · Fitxer petit (per enviar per missatge o correu) |
 | Targeta gràfica *(més opcions)* | Fer-la servir (NVIDIA o AMD; vídeos més ràpids) · No |
 | Sensibilitat *(més opcions)* | Baixa (menys requadres equivocats) · Normal · Alta (troba més cares) |
+| Transcripció *(més opcions)* | Bàsica (inclosa) · Precisa (es baixa un cop, 190 MB; entén millor els noms i el català) |
+| Idioma del que es diu *(més opcions)* | Detectar · Català · Castellano · English |
+| Buscar actualitzacions *(més opcions)* | Sí · No |
 
 ## Formats
 
@@ -71,14 +74,18 @@ Quan un fitxer està analitzat, s'obre la pantalla de revisió amb tot el que Om
   imatge.
 - **Tapa qualsevol altra cosa** arrossegant sobre la imatge: un tatuatge, un uniforme, un objecte…
   Als vídeos, cada zona afegida pot tapar tot el vídeo o només un tram (*Comença aquí* / *Acaba
-  aquí*).
+  aquí*), i pot **seguir el moviment** del que hi ha a sota (una matrícula que passa, algú que
+  camina).
+- **Unir cares**: si la mateixa persona surt dues vegades i apareix com dues cares, s'uneixen i es
+  decideix un sol cop.
 - **El que es diu**, paraula a paraula, amb les suggerides ja marcades. Prem una paraula per
   tapar-la o deixar-la. Als vídeos se subratlla la paraula que es diu a cada moment.
 - **Línia de temps** (vídeos): mostra quan surt cada cara i cada text, què es tapa i quan hi ha un
   xiulet. Prem una cara per anar-hi; avança fotograma a fotograma amb ← → (Maj + fletxa = un segon).
 - **Com es tapa** es pot canviar a cada fitxer sense tocar la configuració general.
 
-Els àudios s'obren directament en el que es diu. *Desa* aplica el que has decidit; si hi ha més
+El que decideixes es va desant: si tanques Ombra amb fitxers a mitges o pendents de revisar, quan
+el tornis a obrir encara hi són. Els àudios s'obren directament en el que es diu. *Desa* aplica el que has decidit; si hi ha més
 fitxers esperant, s'obre el següent. Si a la configuració tries **Desar directament**, es tapa tot
 el que es trobi i totes les paraules suggerides sense preguntar: útil per a lots grans. Amb
 diversos fitxers esperant, *Desa'ls tots* a la llista els desa d'un cop.
@@ -115,6 +122,7 @@ A **[Releases](../../releases)**:
 |---|---|---|
 | **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
+| **Mac** (Apple Silicon) | `Ombra-x.y.z-Mac.dmg` | — |
 
 - **Windows portable**: descomprimeix el `.zip` on vulguis (també en un USB) i obre
   `Ombra.exe`. La configuració es desa a `Ombra-datos`, al costat: no deixa rastre a l'ordinador.
@@ -122,6 +130,17 @@ A **[Releases](../../releases)**:
   Fa servir WebView2, que ja ve amb Windows 10 i 11.
 - **Linux AppImage**: `chmod +x Ombra-*.AppImage` i doble clic.
 - **Linux .deb**: `sudo apt install ./Ombra-*-Linux-Instalador.deb`
+- **Mac**: obre el `.dmg` i arrossega Ombra a Aplicacions. Com que no està signat per Apple, el
+  primer cop macOS no deixa obrir-lo: ves a *Configuració del Sistema → Privadesa i seguretat* i
+  prem *Obre igualment*.
+
+**Des de l'explorador de fitxers:** a Windows, el botó dret sobre una foto, un vídeo, un àudio o una
+carpeta té *Anonimitza amb Ombra* (a Windows 11, dins de *Mostra més opcions*). A Mac i Linux, Ombra
+apareix a *Obre amb*.
+
+**Actualitzacions:** en obrir-se, Ombra mira a GitHub si hi ha una versió nova i avisa. L'instal·lador
+de Windows, el Mac i l'AppImage s'actualitzen sols amb un clic; les versions portables i el `.deb`
+porten a la pàgina de descàrregues. Es pot desactivar a *Més opcions*.
 
 ## Per què Rust i Tauri
 
@@ -131,7 +150,7 @@ A **[Releases](../../releases)**:
 | Memòria en repòs | ~40–80 MB | ~200–300 MB |
 | Processament | codi natiu, tots els nuclis | JavaScript, un nucli |
 
-La interfície fa servir el motor web que ja porta el sistema (WebView2 a Windows, WebKitGTK a Linux).
+La interfície fa servir el motor web que ja porta el sistema (WebView2 a Windows, WebKit a Mac, WebKitGTK a Linux).
 Els detectors de cares i de text s'executen amb [tract](https://github.com/sonos/tract), ONNX en
 Rust pur: no cal cap DLL i els models van incrustats a l'executable. La veu es transcriu amb
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compilat dins del programa. Al costat hi

@@ -69,5 +69,16 @@
         "desktopTemplate": "linux/ombra.desktop"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4QURCRjlDMkVGN0NDOTYKUldTV3pQY3VuTCt0bUI5WWhiMUVUWmFzZ24vVmhHeXY2QmVKcFR0ZzBtWnl2MGVpclNVK3BOUkwK",
+      "endpoints": [
+        "https://github.com/YoungMiguel22/ombra/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -61,6 +61,15 @@
       </div>
     </header>
 
+    <div id="actualizacion" class="actualizacion" role="status" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>
+      <span id="actualizacionTexto"></span>
+      <div class="actualizacion-botones">
+        <button id="actualizacionNo" class="btn pequeno fantasma" type="button" data-i18n="ahoraNo"></button>
+        <button id="actualizacionSi" class="btn pequeno primario" type="button"></button>
+      </div>
+    </div>
+
     <main>
       <section id="zona" class="zona" tabindex="0" role="button" data-i18n-aria="zonaAria">
         <div class="zona-icono" aria-hidden="true">
@@ -173,6 +182,13 @@
               <div class="segmentos" role="radiogroup" aria-labelledby="lblGpu" data-clave="gpu">
                 <button type="button" role="radio" data-valor="true" data-i18n="gpuSi" data-i18n-title="gpuSiT"></button>
                 <button type="button" role="radio" data-valor="false" data-i18n="gpuNo" data-i18n-title="gpuNoT"></button>
+              </div>
+            </div>
+            <div class="ajuste">
+              <span class="ajuste-titulo" id="lblActualizar" data-i18n="optActualizar"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblActualizar" data-clave="buscarActualizaciones">
+                <button type="button" role="radio" data-valor="true" data-i18n="actSi" data-i18n-title="actSiT"></button>
+                <button type="button" role="radio" data-valor="false" data-i18n="actNo"></button>
               </div>
             </div>
           </div>
