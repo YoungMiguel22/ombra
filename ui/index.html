@@ -54,6 +54,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>
           <select id="selIdioma"></select>
         </label>
+        <button id="btnAccesibilidad" class="btn-icono" type="button" data-i18n-aria="accesibilidad" data-i18n-title="accesibilidadT">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="7" r="1.4" /><path d="M7 9.5 12 11l5-1.5M12 11v3.5m0 0-2.5 4.5m2.5-4.5 2.5 4.5" /></svg>
+        </button>
         <span class="version" id="version"></span>
       </div>
     </header>
@@ -133,6 +136,14 @@
               </div>
             </div>
             <div class="ajuste">
+              <span class="ajuste-titulo" id="lblConfianza" data-i18n="optConfianza"></span>
+              <div class="segmentos" role="radiogroup" aria-labelledby="lblConfianza" data-clave="confianza">
+                <button type="button" role="radio" data-valor="0.6" data-i18n="confBaja" data-i18n-title="confBajaT"></button>
+                <button type="button" role="radio" data-valor="0.45" data-i18n="confNormal" data-i18n-title="confNormalT"></button>
+                <button type="button" role="radio" data-valor="0.35" data-i18n="confAlta" data-i18n-title="confAltaT"></button>
+              </div>
+            </div>
+            <div class="ajuste">
               <span class="ajuste-titulo" id="lblCalidad" data-i18n="optCalidad"></span>
               <div class="segmentos" role="radiogroup" aria-labelledby="lblCalidad" data-clave="calidad">
                 <button type="button" role="radio" data-valor="normal" data-i18n="calNormal" data-i18n-title="calNormalT"></button>
@@ -160,8 +171,24 @@
             <button id="btnLimpiar" class="btn pequeno fantasma" type="button" data-i18n="limpiar" hidden></button>
           </div>
         </div>
-        <ul id="lista" class="lista" aria-live="polite"></ul>
-        <p id="vacio" class="vacio" data-i18n-html="vacio"></p>
+        <ul id="lista" class="lista"></ul>
+        <div id="vacio" class="vacio">
+          <ul class="vacio-pasos">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" /><path d="M5 20c1.5-3.5 4-5 7-5s5.5 1.5 7 5" /><path d="M3 3h4M3 3v4M21 3h-4M21 3v4" /></svg>
+              <div><strong data-i18n="paso1"></strong><span data-i18n="paso1T"></span></div>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" /></svg>
+              <div><strong data-i18n="paso2"></strong><span data-i18n="paso2T"></span></div>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z" /><path d="m9 12 2 2 4-4" /></svg>
+              <div><strong data-i18n="paso3"></strong><span data-i18n="paso3T"></span></div>
+            </li>
+          </ul>
+          <p class="vacio-nota" data-i18n-html="vacio"></p>
+        </div>
       </section>
     </main>
 
@@ -264,6 +291,71 @@
         <button id="revGuardar" class="btn primario" type="button"></button>
       </footer>
     </div>
+
+    <!-- Accesibilidad y aspecto -->
+    <div id="dlgAccesibilidad" class="dialogo" role="dialog" aria-modal="true" aria-labelledby="tituloAcc" hidden>
+      <div class="dialogo-caja">
+        <header class="dialogo-cab">
+          <h2 id="tituloAcc" data-i18n="accesibilidad"></h2>
+          <button id="accCerrar" class="btn pequeno fantasma rev-cerrar" type="button" data-i18n-aria="cerrar" data-i18n-title="cerrar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="dialogo-cuerpo">
+          <div class="ajuste">
+            <span class="ajuste-titulo" id="lblTema" data-i18n="optTema"></span>
+            <div class="segmentos" role="radiogroup" aria-labelledby="lblTema" data-clave="tema">
+              <button type="button" role="radio" data-valor="sistema" data-i18n="temaSistema"></button>
+              <button type="button" role="radio" data-valor="claro" data-i18n="temaClaro"></button>
+              <button type="button" role="radio" data-valor="oscuro" data-i18n="temaOscuro"></button>
+            </div>
+          </div>
+          <div class="ajuste">
+            <span class="ajuste-titulo" id="lblTamano" data-i18n="optTamano"></span>
+            <div class="segmentos" role="radiogroup" aria-labelledby="lblTamano" data-clave="tamanoTexto">
+              <button type="button" role="radio" data-valor="normal" data-i18n="tamNormal"></button>
+              <button type="button" role="radio" data-valor="grande" data-i18n="tamGrande"></button>
+              <button type="button" role="radio" data-valor="muy-grande" data-i18n="tamMuyGrande"></button>
+            </div>
+          </div>
+          <div class="ajuste">
+            <span class="ajuste-titulo" id="lblContraste" data-i18n="optContraste"></span>
+            <div class="segmentos" role="radiogroup" aria-labelledby="lblContraste" data-clave="contraste">
+              <button type="button" role="radio" data-valor="false" data-i18n="contNormal"></button>
+              <button type="button" role="radio" data-valor="true" data-i18n="contAlto"></button>
+            </div>
+          </div>
+          <div class="ajuste">
+            <span class="ajuste-titulo" id="lblMovimiento" data-i18n="optMovimiento"></span>
+            <div class="segmentos" role="radiogroup" aria-labelledby="lblMovimiento" data-clave="movimiento">
+              <button type="button" role="radio" data-valor="sistema" data-i18n="movSistema" data-i18n-title="movSistemaT"></button>
+              <button type="button" role="radio" data-valor="reducido" data-i18n="movReducido" data-i18n-title="movReducidoT"></button>
+            </div>
+          </div>
+          <div class="ajuste">
+            <span class="ajuste-titulo" id="lblAvisar" data-i18n="optAvisar"></span>
+            <div class="segmentos" role="radiogroup" aria-labelledby="lblAvisar" data-clave="avisar">
+              <button type="button" role="radio" data-valor="true" data-i18n="avisarSi" data-i18n-title="avisarSiT"></button>
+              <button type="button" role="radio" data-valor="false" data-i18n="avisarNo"></button>
+            </div>
+          </div>
+          <section class="atajos" aria-labelledby="tituloAtajos">
+            <h3 id="tituloAtajos" data-i18n="atajos"></h3>
+            <dl>
+              <dt><kbd>Ctrl</kbd> + <kbd>O</kbd></dt><dd data-i18n="atajoArchivos"></dd>
+              <dt><kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>O</kbd></dt><dd data-i18n="atajoCarpeta"></dd>
+              <dt><kbd>F1</kbd></dt><dd data-i18n="atajoAyuda"></dd>
+              <dt><kbd>Ctrl</kbd> + <kbd>↵</kbd></dt><dd data-i18n="atajoGuardar"></dd>
+              <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n="atajoFotograma"></dd>
+              <dt><kbd>Esc</kbd></dt><dd data-i18n="atajoCerrar"></dd>
+            </dl>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- lo que se anuncia a los lectores de pantalla (terminado, errores...) -->
+    <div id="anuncios" class="visualmente-oculto" aria-live="polite" aria-atomic="true"></div>
 
     <div id="soltar" class="soltar" aria-hidden="true"><p data-i18n="soltar"></p></div>
     <script src="i18n.js"></script>

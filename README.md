@@ -46,7 +46,8 @@
 | Before saving | Review · Save directly |
 | Save to | Next to the original · another folder |
 | Quality *(more options)* | Normal · High · Small file (to send by message or email) |
-| Graphics card *(more options)* | Use it (NVIDIA, Intel or AMD; faster videos) · No |
+| Graphics card *(more options)* | Use it (NVIDIA or AMD; faster videos) · No |
+| Sensitivity *(more options)* | Low (fewer wrong boxes) · Normal · High (finds more faces) |
 
 ## Formats
 
@@ -81,6 +82,22 @@ Audio files open straight on what is said. *Save* applies what you decided; if m
 waiting, the next one opens. When you choose **Save directly** in the settings, everything found
 and every suggested word is covered without asking: handy for large batches. With many files
 waiting, *Save all* in the list saves them all at once.
+
+## Accessibility
+
+The accessibility button at the top right (or <kbd>F1</kbd>) opens:
+
+- **Theme**: system, light or dark.
+- **Text size**: normal, large or extra large (the whole window scales).
+- **High contrast**: black and white, with thicker borders and focus outlines.
+- **Animations**: as set in the system, or reduced (none at all).
+- **Notify when done**: a system notification when the queue finishes, if Ombra is not in front.
+
+Everything works with the keyboard (<kbd>Ctrl</kbd>+<kbd>O</kbd> choose files,
+<kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> choose a folder, <kbd>Ctrl</kbd>+<kbd>↵</kbd> save in the
+review, <kbd>Esc</kbd> close), and with screen readers: every control has a name, progress bars say
+how far each file has got, and Ombra announces when a file is done, has an error or is ready to
+review.
 
 ## Languages
 
@@ -120,8 +137,10 @@ The interface uses the web engine that already comes with the system (WebView2 o
 WebKitGTK on Linux). The face and text detectors run with [tract](https://github.com/sonos/tract),
 pure-Rust ONNX: no DLLs are needed and the models are embedded in the executable. Speech is
 transcribed with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compiled into the program.
-Two pieces are shipped next to it: **ffmpeg**, to read and write video and audio, and the
-**Whisper speech model** (~80 MB). They are the largest part of the download.
+Two pieces are shipped next to it: the **Whisper speech model** (~80 MB) and **ffmpeg**, to read
+and write video and audio. Ombra's ffmpeg is built from source with only what Ombra uses (the
+formats it opens and saves, H.264, MP3, Opus, AV1 and graphics card compression): ~18 MB instead of
+the usual ~180 MB.
 
 ## How it works
 
@@ -134,7 +153,7 @@ Two pieces are shipped next to it: **ffmpeg**, to read and write video and audio
    much than too little.*
 2. The video is read again at full resolution, whatever was decided in the review is covered and
    it is saved as MP4 (H.264 + AAC). If there is a graphics card that can compress video (NVIDIA
-   NVENC, Intel Quick Sync or AMD AMF), it is used; if it fails, the processor takes over without
+   NVENC, or AMD AMF on Windows), it is used; if it fails, the processor takes over without
    losing anything.
 
 Pixelation uses only a few blocks per face, so it cannot be reconstructed; blurring also starts
@@ -208,7 +227,8 @@ src-tauri/               desktop app (Tauri 2): window, queue, settings
   nsis/                  installer: Catalan strings and saving the chosen language
 ui/                      interface (HTML, CSS and dependency-free JavaScript)
   i18n.js                interface strings in the 3 languages
-scripts/preparar.*       downloads the model and ffmpeg
+scripts/preparar.*       downloads the models and ffmpeg (full, for development)
+scripts/ffmpeg-minimo.sh builds the trimmed-down ffmpeg the installers use
 ```
 
 ### Adding or fixing a translation

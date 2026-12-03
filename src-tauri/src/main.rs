@@ -49,6 +49,16 @@ struct Ajustes {
     calidad: String,
     /// usar la tarjeta gráfica para guardar vídeo (si falla, se usa la CPU)
     gpu: bool,
+    // --- accesibilidad y aspecto (solo los usa la interfaz) ---
+    /// "sistema", "claro" u "oscuro"
+    tema: String,
+    /// "normal", "grande" o "muy-grande"
+    tamano_texto: String,
+    contraste: bool,
+    /// "sistema" o "reducido"
+    movimiento: String,
+    /// aviso del sistema cuando termina la cola (si Ombra no está delante)
+    avisar: bool,
 }
 
 impl Default for Ajustes {
@@ -65,6 +75,11 @@ impl Default for Ajustes {
             pitido: "pitido".into(),
             calidad: "normal".into(),
             gpu: true,
+            tema: "sistema".into(),
+            tamano_texto: "normal".into(),
+            contraste: false,
+            movimiento: "sistema".into(),
+            avisar: true,
         }
     }
 }
@@ -278,6 +293,8 @@ impl Modelos {
 /// Hilo que procesa la cola de uno en uno (el motor ya usa todos los núcleos).
 fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
     let mut modelos = Modelos::default();
+    // desde el último aviso: (listos, para revisar, con error)
+    let mut cuenta = (0usize, 0usize, 0usize);
     loop {
         let trabajo = {
             let mut p = cola.pendientes.lock().unwrap();
@@ -326,9 +343,12 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
         })();
         let en_revision = matches!(resultado, Ok(true));
         match resultado {
-            Ok(_) => {} // el motor ya avisó con la fase "listo" (o se espera a la revisión)
+            // el motor ya avisó con la fase "listo" (o se espera a la revisión)
+            Ok(true) => cuenta.1 += 1,
+            Ok(false) => cuenta.0 += 1,
             Err(Error::Cancelado) => emitir(&app, &id, &Progreso::nuevo(Fase::Cancelado, 0.0)),
             Err(e) => {
+                cuenta.2 += 1;
                 let idioma = app.state::<Estado>().ajustes.lock().unwrap().idioma.clone().unwrap_or_default();
                 let mut p = Progreso::nuevo(Fase::Error, 0.0);
                 p.mensaje = Some(e.mensaje(&idioma));
@@ -338,7 +358,41 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
         if !en_revision {
             cola.controles.lock().unwrap().remove(&id);
         }
+        if cola.pendientes.lock().unwrap().is_empty() && cuenta != (0, 0, 0) {
+            avisar_fin(&app, cuenta);
+            cuenta = (0, 0, 0);
+        }
     }
+}
+
+/// Aviso del sistema al vaciarse la cola, si Ombra no está en primer plano.
+fn avisar_fin(app: &AppHandle, (listos, revisar, errores): (usize, usize, usize)) {
+    use tauri_plugin_notification::NotificationExt;
+    let estado = app.state::<Estado>();
+    let (activado, i) = {
+        let a = estado.ajustes.lock().unwrap();
+        (a.avisar, a.idioma.clone().unwrap_or_default())
+    };
+    let delante = app.get_webview_window("main").and_then(|v| v.is_focused().ok()).unwrap_or(false);
+    if !activado || delante {
+        return;
+    }
+    let mut partes = Vec::new();
+    if listos > 0 {
+        partes.push(format!("{listos} {}", tr(&i, "llestos", "listos", "done")));
+    }
+    if revisar > 0 {
+        partes.push(format!("{revisar} {}", tr(&i, "per revisar", "para revisar", "to review")));
+    }
+    if errores > 0 {
+        partes.push(format!("{errores} {}", tr(&i, "amb error", "con error", "with errors")));
+    }
+    let titulo = if revisar > 0 {
+        tr(&i, "Ombra: hi ha fitxers per revisar", "Ombra: hay archivos para revisar", "Ombra: files to review")
+    } else {
+        tr(&i, "Ombra ha acabat", "Ombra ha terminado", "Ombra has finished")
+    };
+    let _ = app.notification().builder().title(titulo).body(partes.join(" · ")).show();
 }
 
 /// Expande carpetas (hasta 4 niveles) y se queda con lo compatible.
@@ -780,6 +834,33 @@ fn guardar_revision(estado: State<Estado>, id: String, plan: PlanUi) -> Result<(
     Ok(())
 }
 
+/// Miniatura de una foto o un vídeo para la lista (JPEG en data URL).
+#[tauri::command]
+async fn miniatura(ruta: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ruta = PathBuf::from(ruta);
+        let img = match tipo_de(&ruta)? {
+            Tipo::Imagen => encoger(&foto::abrir(&ruta).ok()?, LADO_MINIATURA_LISTA),
+            Tipo::Video => {
+                let info = ffmpeg::informacion(&ruta).ok()?;
+                let v = info.video?;
+                let k = LADO_MINIATURA_LISTA as f32 / v.w.max(v.h) as f32;
+                let (w, h) = (((v.w as f32 * k).round() as usize).max(2), ((v.h as f32 * k).round() as usize).max(2));
+                let t = (info.duracion / 3.0).min(2.0);
+                Imagen { data: ffmpeg::fotograma(&ruta, t, w, h).ok()?, w, h }
+            }
+            Tipo::Audio => return None,
+        };
+        Some(jpeg_url(&img))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Lado de las miniaturas de la lista (en píxeles reales, para pantallas de alta densidad).
+const LADO_MINIATURA_LISTA: usize = 112;
+
 #[tauri::command]
 fn mostrar(ruta: String) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(ruta).map_err(|e| e.to_string())
@@ -799,6 +880,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let handle = app.handle().clone();
             let cola = Arc::new(Cola::default());
@@ -823,6 +905,7 @@ fn main() {
             datos_revision,
             ver_fotograma,
             guardar_revision,
+            miniatura,
             mostrar,
             abrir,
             version

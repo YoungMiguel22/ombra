@@ -47,7 +47,8 @@
 | Antes de guardar | Revisar · Guardar directamente |
 | Guardar en | Junto al original · otra carpeta |
 | Calidad *(más opciones)* | Normal · Alta · Archivo pequeño (para enviar por mensaje o correo) |
-| Tarjeta gráfica *(más opciones)* | Usarla (NVIDIA, Intel o AMD; vídeos más rápidos) · No |
+| Tarjeta gráfica *(más opciones)* | Usarla (NVIDIA o AMD; vídeos más rápidos) · No |
+| Sensibilidad *(más opciones)* | Baja (menos recuadros equivocados) · Normal · Alta (encuentra más caras) |
 
 ## Formatos
 
@@ -84,6 +85,22 @@ Los audios se abren directamente en lo que se dice. *Guardar* aplica lo que has 
 más archivos esperando, se abre el siguiente. Si en los ajustes eliges **Guardar directamente**,
 se tapa todo lo encontrado y todas las palabras sugeridas sin preguntar: útil para lotes grandes.
 Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
+
+## Accesibilidad
+
+El botón de accesibilidad de arriba a la derecha (o <kbd>F1</kbd>) abre:
+
+- **Tema**: el del sistema, claro u oscuro.
+- **Tamaño del texto**: normal, grande o muy grande (se amplía toda la ventana).
+- **Contraste alto**: blanco y negro, con bordes y marcas de foco más gruesos.
+- **Animaciones**: las del sistema, o reducidas (ninguna).
+- **Aviso al terminar**: una notificación del sistema cuando acaba la cola, si Ombra no está delante.
+
+Todo se puede usar con el teclado (<kbd>Ctrl</kbd>+<kbd>O</kbd> elegir archivos,
+<kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> elegir carpeta, <kbd>Ctrl</kbd>+<kbd>↵</kbd> guardar en la
+revisión, <kbd>Esc</kbd> cerrar) y con lectores de pantalla: cada control tiene nombre, las barras de
+progreso dicen cuánto lleva cada archivo y Ombra avisa cuando uno termina, da error o está listo
+para revisar.
 
 ## Idiomas
 
@@ -123,8 +140,10 @@ La interfaz usa el motor web que ya trae el sistema (WebView2 en Windows, WebKit
 Los detectores de caras y de texto se ejecutan con [tract](https://github.com/sonos/tract), ONNX
 en Rust puro: no hace falta ninguna DLL y los modelos van incrustados en el ejecutable. La voz se
 transcribe con [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compilado dentro del
-programa. Al lado van dos piezas: **ffmpeg**, para leer y guardar vídeo y audio, y el **modelo de
-voz de Whisper** (~80 MB). Son lo que más ocupa de la descarga.
+programa. Al lado van dos piezas: el **modelo de voz de Whisper** (~80 MB) y **ffmpeg**, para leer y
+guardar vídeo y audio. El ffmpeg de Ombra se compila con solo lo que usa (los formatos que abre y
+guarda, H.264, MP3, Opus, AV1 y la compresión con tarjeta gráfica): ~18 MB en lugar de los ~180 MB
+habituales.
 
 ## Cómo funciona
 
@@ -136,8 +155,8 @@ voz de Whisper** (~80 MB). Son lo que más ocupa de la descarga.
    rellenan interpolando, y se tapa unos fotogramas de más al principio y al final. *Mejor tapar
    de más que de menos.*
 2. Se vuelve a leer el vídeo a resolución completa, se tapa lo decidido en la revisión y se guarda
-   en MP4 (H.264 + AAC). Si hay una tarjeta gráfica que sepa comprimir vídeo (NVIDIA NVENC, Intel
-   Quick Sync o AMD AMF), se usa; si falla, sigue el procesador sin perder nada.
+   en MP4 (H.264 + AAC). Si hay una tarjeta gráfica que sepa comprimir vídeo (NVIDIA NVENC, o AMD
+   AMF en Windows), se usa; si falla, sigue el procesador sin perder nada.
 
 El pixelado usa pocos cuadrados por cara, así que no se puede reconstruir; el desenfoque parte
 también de un pixelado por el mismo motivo.
@@ -209,7 +228,8 @@ src-tauri/               aplicación de escritorio (Tauri 2): ventana, cola, aju
   nsis/                  instalador: textos en catalán y guardado del idioma elegido
 ui/                      interfaz (HTML, CSS y JavaScript sin dependencias)
   i18n.js                textos de la interfaz en los 3 idiomas
-scripts/preparar.*       descarga del modelo y de ffmpeg
+scripts/preparar.*       descarga de los modelos y de ffmpeg (completo, para desarrollar)
+scripts/ffmpeg-minimo.sh compila el ffmpeg recortado que usan los instaladores
 ```
 
 ### Añadir o corregir una traducción

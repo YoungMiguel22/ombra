@@ -46,7 +46,8 @@
 | Abans de desar | Revisar · Desar directament |
 | Desa a | Al costat de l'original · una altra carpeta |
 | Qualitat *(més opcions)* | Normal · Alta · Fitxer petit (per enviar per missatge o correu) |
-| Targeta gràfica *(més opcions)* | Fer-la servir (NVIDIA, Intel o AMD; vídeos més ràpids) · No |
+| Targeta gràfica *(més opcions)* | Fer-la servir (NVIDIA o AMD; vídeos més ràpids) · No |
+| Sensibilitat *(més opcions)* | Baixa (menys requadres equivocats) · Normal · Alta (troba més cares) |
 
 ## Formats
 
@@ -81,6 +82,21 @@ Els àudios s'obren directament en el que es diu. *Desa* aplica el que has decid
 fitxers esperant, s'obre el següent. Si a la configuració tries **Desar directament**, es tapa tot
 el que es trobi i totes les paraules suggerides sense preguntar: útil per a lots grans. Amb
 diversos fitxers esperant, *Desa'ls tots* a la llista els desa d'un cop.
+
+## Accessibilitat
+
+El botó d'accessibilitat de dalt a la dreta (o <kbd>F1</kbd>) obre:
+
+- **Tema**: el del sistema, clar o fosc.
+- **Mida del text**: normal, gran o molt gran (s'amplia tota la finestra).
+- **Contrast alt**: blanc i negre, amb vores i marques de focus més gruixudes.
+- **Animacions**: les del sistema, o reduïdes (cap).
+- **Avís en acabar**: una notificació del sistema quan acaba la cua, si Ombra no està al davant.
+
+Tot es pot fer servir amb el teclat (<kbd>Ctrl</kbd>+<kbd>O</kbd> triar fitxers,
+<kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> triar carpeta, <kbd>Ctrl</kbd>+<kbd>↵</kbd> desar a la
+revisió, <kbd>Esc</kbd> tancar) i amb lectors de pantalla: cada control té nom, les barres de progrés
+diuen per on va cada fitxer i Ombra avisa quan un acaba, dona error o està llest per revisar.
 
 ## Idiomes
 
@@ -120,8 +136,9 @@ La interfície fa servir el motor web que ja porta el sistema (WebView2 a Window
 Els detectors de cares i de text s'executen amb [tract](https://github.com/sonos/tract), ONNX en
 Rust pur: no cal cap DLL i els models van incrustats a l'executable. La veu es transcriu amb
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), compilat dins del programa. Al costat hi
-van dues peces: **ffmpeg**, per llegir i desar vídeo i àudio, i el **model de veu de Whisper**
-(~80 MB). Són el que més ocupa de la descàrrega.
+van dues peces: el **model de veu de Whisper** (~80 MB) i **ffmpeg**, per llegir i desar vídeo i
+àudio. L'ffmpeg d'Ombra es compila només amb el que fa servir (els formats que obre i desa, H.264,
+MP3, Opus, AV1 i la compressió amb targeta gràfica): ~18 MB en lloc dels ~180 MB habituals.
 
 ## Com funciona
 
@@ -133,8 +150,8 @@ van dues peces: **ffmpeg**, per llegir i desar vídeo i àudio, i el **model de 
    interpolant, i es tapen uns quants fotogrames de més al principi i al final. *Millor tapar de
    més que de menys.*
 2. Es torna a llegir el vídeo a resolució completa, es tapa el que s'ha decidit a la revisió i es desa
-   en MP4 (H.264 + AAC). Si hi ha una targeta gràfica que sàpiga comprimir vídeo (NVIDIA NVENC,
-   Intel Quick Sync o AMD AMF), es fa servir; si falla, continua el processador sense perdre res.
+   en MP4 (H.264 + AAC). Si hi ha una targeta gràfica que sàpiga comprimir vídeo (NVIDIA NVENC, o
+   AMD AMF a Windows), es fa servir; si falla, continua el processador sense perdre res.
 
 El pixelat fa servir pocs quadrats per cara, de manera que no es pot reconstruir; el difuminat
 també parteix d'un pixelat pel mateix motiu.
@@ -205,7 +222,8 @@ src-tauri/               aplicació d'escriptori (Tauri 2): finestra, cua, confi
   nsis/                  instal·lador: textos en català i desat de l'idioma triat
 ui/                      interfície (HTML, CSS i JavaScript sense dependències)
   i18n.js                textos de la interfície en els 3 idiomes
-scripts/preparar.*       baixada del model i de ffmpeg
+scripts/preparar.*       baixada dels models i de ffmpeg (complet, per desenvolupar)
+scripts/ffmpeg-minimo.sh compila l'ffmpeg retallat que fan servir els instal·ladors
 ```
 
 ### Afegir o corregir una traducció

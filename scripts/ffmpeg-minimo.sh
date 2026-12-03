@@ -46,7 +46,8 @@ if [ "$SISTEMA" = windows ]; then
   # AMD (AMF) además de NVIDIA. Intel Quick Sync necesita libvpl, que no se puede
   # enlazar estática: en equipos Intel se comprime con el procesador.
   EXTRA_GPU=(--enable-amf --enable-encoder=h264_amf)
-  ESTATICO=(--extra-ldflags=-static --extra-ldexeflags=-static)
+  # LAME 4 (MSYS2) usa mpg123, que a su vez necesita shlwapi: al enlazar estático hay que nombrarlas
+  ESTATICO=(--extra-ldflags=-static --extra-ldexeflags=-static "--extra-libs=-lmpg123 -lshlwapi")
 else
   if [ ! -f "$PREFIJO/lib/libdav1d.a" ]; then
     descargar "https://code.videolan.org/videolan/dav1d/-/archive/$VERSION_DAV1D/dav1d-$VERSION_DAV1D.tar.gz" "$OBRA/dav1d.tar.gz"

@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Permisos de la ventana principal: eventos y arrastrar archivos. El resto lo hacen los comandos propios en Rust.",
+  "description": "Permisos de la ventana principal: eventos, arrastrar archivos y el zoom (tamaño del texto). El resto lo hacen los comandos propios en Rust.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "notification:default"]
 }

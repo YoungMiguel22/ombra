@@ -20,6 +20,8 @@ const api = {
   mostrar: (ruta) => invoke("mostrar", { ruta }),
   abrir: (ruta) => invoke("abrir", { ruta }),
   version: () => invoke("version"),
+  miniatura: (ruta) => invoke("miniatura", { ruta }),
+  zoom: (factor) => tauri.webview.getCurrentWebview().setZoom(factor),
   alProgreso: (cb) => tauri.event.listen("progreso", (e) => cb(e.payload)),
   alAnadir: (cb) => tauri.event.listen("anadidos", (e) => cb(e.payload)),
   alArrastrar: (cb) => tauri.webview.getCurrentWebview().onDragDropEvent((e) => cb(e.payload)),
@@ -41,7 +43,7 @@ let ajustes;
 
 // ------------------------------------------------------------------ ajustes
 function pintarAjustes() {
-  document.querySelectorAll(".ajustes .segmentos").forEach((grupo) => {
+  document.querySelectorAll(".segmentos[data-clave]").forEach((grupo) => {
     const clave = grupo.dataset.clave;
     grupo.querySelectorAll("button").forEach((b) => {
       const sel = String(ajustes[clave]) === b.dataset.valor;
@@ -78,12 +80,14 @@ function marcarRadio(grupo, valor) {
 }
 
 function prepararSegmentos() {
-  document.querySelectorAll(".ajustes .segmentos").forEach((grupo) => {
+  document.querySelectorAll(".segmentos[data-clave]").forEach((grupo) => {
     const clave = grupo.dataset.clave;
     grupoRadio(grupo, async (b) => {
       const v = b.dataset.valor;
-      ajustes = await api.guardarAjustes({ [clave]: v === "true" ? true : v === "false" ? false : v });
+      const valor = v === "true" ? true : v === "false" ? false : /^\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+      ajustes = await api.guardarAjustes({ [clave]: valor });
       pintarAjustes();
+      aplicarAspecto();
       b.focus();
     });
   });
@@ -99,6 +103,10 @@ function listaQuitado([pistas, subtitulos] = [0, 0]) {
 }
 
 function textoEstado(e) {
+  return textoFase(e) + (["analizando", "transcribiendo", "voz", "guardando"].includes(e.fase) ? tiempoRestante(e) : "");
+}
+
+function textoFase(e) {
   const pct = `${Math.round(e.avance * 100)} %`;
   const caras = e.caras != null ? ` · ${e.caras} ${e.caras === 1 ? t("cara") : t("caras_n")}` : "";
   switch (e.fase) {
@@ -153,6 +161,24 @@ function crearItem(d) {
   const nombre = li.querySelector(".item-nombre");
   nombre.textContent = d.nombre;
   nombre.title = d.ruta;
+  const barra = li.querySelector(".barra");
+  barra.setAttribute("role", "progressbar");
+  barra.setAttribute("aria-valuemin", "0");
+  barra.setAttribute("aria-valuemax", "100");
+  barra.setAttribute("aria-label", d.nombre);
+  if (d.tipo !== "audio")
+    api
+      .miniatura(d.ruta)
+      .then((src) => {
+        if (!src) return;
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = "";
+        const icono = li.querySelector(".item-icono");
+        icono.replaceChildren(img);
+        icono.classList.add("con-miniatura");
+      })
+      .catch(() => {});
   $("lista").append(li);
   li.scrollIntoView({ block: "nearest" });
   const e = { datos: d, fase: "espera", avance: 0, voz: ajustes.voz, li };
@@ -189,7 +215,9 @@ function pesoFase(e) {
 function pintarItem(e) {
   e.li.className = "item " + e.fase;
   e.li.querySelector(".item-estado").textContent = textoEstado(e);
-  e.li.querySelector(".barra > div").style.width = `${pesoFase(e) * 100}%`;
+  const avance = Math.round(pesoFase(e) * 100);
+  e.li.querySelector(".barra > div").style.width = `${avance}%`;
+  e.li.querySelector(".barra").setAttribute("aria-valuenow", String(avance));
   const acc = e.li.querySelector(".item-acciones");
   acc.replaceChildren();
   if (e.fase === "revision") {
@@ -232,6 +260,115 @@ function avisar(t) {
   li.querySelector(".item-estado").textContent = t;
   $("lista").prepend(li);
   setTimeout(() => li.remove(), 5000);
+}
+
+// ------------------------------------------------------------------ aspecto y accesibilidad
+const ZOOM = { normal: 1, grande: 1.15, "muy-grande": 1.3 };
+const sistemaClaro = window.matchMedia?.("(prefers-color-scheme: light)");
+
+/** Tema, contraste, animaciones y tamaño del texto según los ajustes. */
+function aplicarAspecto() {
+  if (!ajustes) return;
+  const raiz = document.documentElement;
+  const tema = ajustes.tema ?? "sistema";
+  const claro = tema === "claro" || (tema === "sistema" && sistemaClaro?.matches);
+  raiz.dataset.tema = tema;
+  raiz.dataset.temaEfectivo = claro ? "claro" : "oscuro";
+  raiz.dataset.contraste = ajustes.contraste ? "alto" : "normal";
+  raiz.dataset.movimiento = ajustes.movimiento ?? "sistema";
+  const zoom = ZOOM[ajustes.tamanoTexto] ?? 1;
+  if (zoom !== aplicarAspecto.zoom) {
+    aplicarAspecto.zoom = zoom;
+    Promise.resolve()
+      .then(() => api.zoom(zoom))
+      .catch(() => {});
+  }
+}
+sistemaClaro?.addEventListener?.("change", aplicarAspecto);
+
+/** Cuenta algo a los lectores de pantalla (sin robar el foco). */
+function anunciar(texto) {
+  const zona = $("anuncios");
+  zona.textContent = "";
+  setTimeout(() => (zona.textContent = texto), 50);
+}
+
+let focoAntesDialogo = null;
+function abrirAccesibilidad() {
+  const d = $("dlgAccesibilidad");
+  if (!d.hidden) return;
+  focoAntesDialogo = document.activeElement;
+  d.hidden = false;
+  (d.querySelector('[aria-checked="true"]') ?? $("accCerrar")).focus();
+}
+function cerrarAccesibilidad() {
+  const d = $("dlgAccesibilidad");
+  if (d.hidden) return;
+  d.hidden = true;
+  focoAntesDialogo?.focus?.();
+}
+
+/** El Tab no sale de un diálogo abierto. */
+function atraparFoco(e, contenedor) {
+  if (e.key !== "Tab") return;
+  const enfocables = [...contenedor.querySelectorAll("button, input, select, [tabindex='0']")].filter(
+    (el) => !el.hidden && el.offsetParent !== null && el.tabIndex >= 0,
+  );
+  if (!enfocables.length) return;
+  const [primero, final] = [enfocables[0], enfocables[enfocables.length - 1]];
+  if (e.shiftKey && document.activeElement === primero) {
+    e.preventDefault();
+    final.focus();
+  } else if (!e.shiftKey && document.activeElement === final) {
+    e.preventDefault();
+    primero.focus();
+  }
+}
+
+function prepararAccesibilidad() {
+  $("btnAccesibilidad").addEventListener("click", abrirAccesibilidad);
+  $("accCerrar").addEventListener("click", cerrarAccesibilidad);
+  $("dlgAccesibilidad").addEventListener("click", (e) => {
+    if (e.target === $("dlgAccesibilidad")) cerrarAccesibilidad();
+  });
+  $("dlgAccesibilidad").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cerrarAccesibilidad();
+    }
+    atraparFoco(e, $("dlgAccesibilidad"));
+  });
+  // atajos de teclado generales
+  document.addEventListener("keydown", (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === "F1") {
+      e.preventDefault();
+      abrirAccesibilidad();
+    } else if (ctrl && e.key.toLowerCase() === "o" && !rev.id && $("dlgAccesibilidad").hidden) {
+      e.preventDefault();
+      e.shiftKey ? api.elegirCarpetaEntrada() : api.elegirArchivos();
+    } else if (ctrl && e.key === "Enter" && rev.id) {
+      e.preventDefault();
+      guardarRevisionActual();
+    }
+  });
+}
+
+/** "~40 s", "~3 min" */
+function duracionCorta(seg) {
+  if (seg < 60) return `${Math.max(5, Math.round(seg / 5) * 5)} s`;
+  return `${Math.round(seg / 60)} min`;
+}
+
+/** Tiempo que le queda a un archivo, a partir de cómo avanza. */
+function tiempoRestante(e) {
+  const p = pesoFase(e);
+  if (!e.inicio || p <= (e.p0 ?? 0) + 0.03) return "";
+  const pasado = (performance.now() - e.inicio) / 1000;
+  if (pasado < 4) return "";
+  const resto = (pasado * (1 - p)) / (p - e.p0);
+  return resto > 2 ? ` · ${t("quedan", { tiempo: duracionCorta(resto) })}` : "";
 }
 
 // ------------------------------------------------------------------ idioma
@@ -922,6 +1059,7 @@ function prepararRevision() {
 // ------------------------------------------------------------------ inicio
 async function iniciar() {
   ajustes = await api.leerAjustes();
+  aplicarAspecto();
   if (!ajustes.idioma) {
     const elegido = await preguntarIdioma();
     ajustes = await api.guardarAjustes({ idioma: elegido });
@@ -957,6 +1095,17 @@ async function iniciar() {
     for (const e of items.values()) if (e.fase === "revision") guardarSinCambios(e);
   });
   prepararRevision();
+  prepararAccesibilidad();
+  // "Más opciones" se queda abierto o cerrado como se dejó
+  const mas = document.querySelector(".mas-ajustes");
+  try {
+    mas.open = localStorage.getItem("ombra.masOpciones") === "1";
+  } catch {}
+  mas.addEventListener("toggle", () => {
+    try {
+      localStorage.setItem("ombra.masOpciones", mas.open ? "1" : "0");
+    } catch {}
+  });
   $("btnLimpiar").addEventListener("click", () => {
     for (const [id, e] of items)
       if (TERMINADO.includes(e.fase)) {
@@ -983,6 +1132,17 @@ async function iniciar() {
   await api.alProgreso((p) => {
     const e = items.get(p.id);
     if (!e) return;
+    const activa = (f) => ["analizando", "transcribiendo", "voz", "guardando"].includes(f);
+    if (activa(p.fase) && !activa(e.fase)) {
+      // empieza (o sigue tras la revisión): de aquí sale el tiempo restante
+      e.inicio = performance.now();
+      e.p0 = pesoFase({ ...e, fase: p.fase, avance: p.avance });
+    }
+    if (p.fase !== e.fase) {
+      if (p.fase === "listo") anunciar(t("anListo", { nombre: e.datos.nombre }));
+      else if (p.fase === "error") anunciar(t("anError", { nombre: e.datos.nombre }));
+      else if (p.fase === "revision") anunciar(t("anRevision", { nombre: e.datos.nombre }));
+    }
     e.fase = p.fase;
     e.avance = p.avance;
     if (p.caras != null) e.caras = p.caras;
