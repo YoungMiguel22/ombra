@@ -133,7 +133,7 @@ impl Analisis {
             .filter(|(id, _, _)| !plan.visibles.contains(id))
             .map(|(_, clase, c)| (c, clase.forma()))
             .collect();
-        out.extend(plan.manuales.iter().filter(|z| z.desde <= f && f <= z.hasta).map(|z| (z.caja, Forma::Rectangulo)));
+        out.extend(plan.manuales.iter().filter_map(|z| z.en(f)).map(|c| (c, Forma::Rectangulo)));
         out
     }
 
@@ -157,11 +157,32 @@ impl Analisis {
 }
 
 /// Zona que se tapa a mano. En un vídeo, entre dos fotogramas (ambos incluidos).
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ZonaManual {
     pub caja: Caja,
     pub desde: usize,
     pub hasta: usize,
+    /// si sigue el movimiento: la caja en cada fotograma (ver `seguir.rs`)
+    #[serde(default)]
+    pub seguida: Option<BTreeMap<usize, Caja>>,
+}
+
+impl ZonaManual {
+    /// Zona quieta entre dos fotogramas.
+    pub fn quieta(caja: Caja, desde: usize, hasta: usize) -> Self {
+        Self { caja, desde, hasta, seguida: None }
+    }
+
+    /// Dónde está en el fotograma `f` (si está).
+    pub fn en(&self, f: usize) -> Option<Caja> {
+        if f < self.desde || f > self.hasta {
+            return None;
+        }
+        match &self.seguida {
+            Some(m) => m.get(&f).copied(),
+            None => Some(self.caja),
+        }
+    }
 }
 
 /// Lo que se ha decidido al revisar.

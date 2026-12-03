@@ -242,7 +242,7 @@ fn revision_deja_caras_a_la_vista_y_tapa_zonas_a_mano() {
     // la cara encontrada se deja a la vista y se tapa una esquina a mano
     let plan = Plan {
         visibles: vec![a.hallazgos[0].id],
-        manuales: vec![ZonaManual { caja: [10.0, 10.0, 60.0, 60.0], desde: 0, hasta: 0 }],
+        manuales: vec![ZonaManual::quieta([10.0, 10.0, 60.0, 60.0], 0, 0)],
         efecto: None,
         pitar: None,
     };
@@ -291,7 +291,7 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
     // la cara se deja a la vista; se tapa una esquina solo en el primer segundo
     let plan = Plan {
         visibles: vec![a.hallazgos[0].id],
-        manuales: vec![ZonaManual { caja: [0.0, 0.0, 120.0, 120.0], desde: 0, hasta: 24 }],
+        manuales: vec![ZonaManual::quieta([0.0, 0.0, 120.0, 120.0], 0, 24)],
         efecto: None,
         pitar: None,
     };
@@ -660,4 +660,68 @@ fn base64_ida_y_vuelta() {
     }
     assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     assert!(desde_base64("no es base64!").is_none());
+}
+
+#[test]
+fn una_zona_marcada_a_mano_sigue_el_movimiento() {
+    // un cuadrado con dibujo que cruza la imagen de izquierda a derecha en 2 s
+    let d = carpeta("seguir");
+    let entrada = d.join("movil.mp4");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=gray:s=320x240:r=25:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=40x40:r=25:d=2",
+        "-filter_complex",
+        "[0:v][1:v]overlay=x='20+t*120':y=100",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        entrada.to_str().unwrap(),
+    ]);
+    let op = Opciones { voz: PresetVoz::Ninguna, texto: false, ..opciones() };
+    let a = analizar(&entrada, &op, &Detectores::caras(&Sin), &mut |_| {}, &Control::new()).unwrap();
+    // marcada en el segundo 1 (x ≈ 140..180)
+    let cajas =
+        ombra_motor::seguir::seguir_zona(&entrada, &a, [140.0, 100.0, 180.0, 140.0], 25, &mut |_| {}, &Control::new())
+            .unwrap();
+    assert!(cajas.len() > 40, "solo se siguió en {} fotogramas", cajas.len());
+    let centro = |f: usize| cajas.get(&f).map(|c| (c[0] + c[2]) / 2.0);
+    // el centro va de x = 50 (fotograma 2) a x = 266 (fotograma 47)
+    let (ini, fin) = (centro(2).expect("no llegó al principio"), centro(47).expect("no llegó al final"));
+    assert!((ini - 50.0).abs() < 10.0, "al principio está en {ini}");
+    assert!((fin - 266.0).abs() < 10.0, "al final está en {fin}");
+
+    // al guardar se tapa donde está en cada fotograma, no donde se marcó
+    let desde = *cajas.keys().next().unwrap();
+    let hasta = *cajas.keys().last().unwrap();
+    let zona = ZonaManual { caja: [140.0, 100.0, 180.0, 140.0], desde, hasta, seguida: Some(cajas) };
+    let plan = Plan { manuales: vec![zona], ..Plan::default() };
+    let op = Opciones { efecto: Efecto::Negro, ..op };
+    let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
+    let brillo = |t: f64, x: usize, y: usize| {
+        let f = ffmpeg::fotograma(&salida, t, 320, 240).unwrap();
+        let i = (y * 320 + x) * 3;
+        f[i..i + 3].iter().map(|v| *v as u32).sum::<u32>()
+    };
+    // en el fotograma 10 (0,4 s) el cuadrado está hacia x = 88
+    assert!(brillo(0.4, 88, 120) < 40, "no se tapó el objeto en su sitio");
+    assert!(brillo(0.4, 160, 120) > 200, "se tapó donde se marcó en lugar de donde estaba");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Detector que no encuentra nada.
+struct Sin;
+impl Detector for Sin {
+    fn detectar(&self, _img: &Imagen, _alta: bool) -> Resultado<Vec<Cara>> {
+        Ok(Vec::new())
+    }
 }

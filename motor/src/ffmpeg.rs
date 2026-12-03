@@ -342,12 +342,21 @@ pub struct LectorFotogramas {
 
 impl LectorFotogramas {
     pub fn abrir(ruta: &Path, fps: &str, w: usize, h: usize) -> Resultado<Self> {
+        Self::con_formato(ruta, fps, w, h, "rgb24", 3)
+    }
+
+    /// Igual, pero en escala de grises (1 byte por píxel).
+    pub fn abrir_gris(ruta: &Path, fps: &str, w: usize, h: usize) -> Resultado<Self> {
+        Self::con_formato(ruta, fps, w, h, "gray", 1)
+    }
+
+    fn con_formato(ruta: &Path, fps: &str, w: usize, h: usize, pix: &str, bytes: usize) -> Resultado<Self> {
         let mut child = comando()
             .args(["-v", "error", "-i"])
             .arg(ruta)
             .args(["-map", "0:v:0", "-vf"])
             .arg(format!("fps={fps},scale={w}:{h}:flags=area"))
-            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+            .args(["-f", "rawvideo", "-pix_fmt", pix, "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -355,7 +364,7 @@ impl LectorFotogramas {
             .map_err(|e| Error::SinFfmpeg(e.to_string()))?;
         let (err, _) = recoger_stderr(&mut child);
         let stdout = child.stdout.take().ok_or_else(|| Error::SinFfmpeg("stdout".into()))?;
-        Ok(Self { child, stdout, tam: w * h * 3, err })
+        Ok(Self { child, stdout, tam: w * h * bytes, err })
     }
 
     /// Siguiente fotograma (None al terminar).

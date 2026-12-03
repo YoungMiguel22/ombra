@@ -10,7 +10,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -184,7 +184,12 @@ struct EnRevision {
     analisis: Arc<Analisis>,
     /// decisiones a medias en la pantalla de revisión (las guarda la interfaz)
     borrador: Option<serde_json::Value>,
+    /// zonas a mano que siguen el movimiento: id -> caja en cada fotograma
+    seguidas: Seguidas,
 }
+
+/// Zonas a mano que siguen el movimiento de un archivo en revisión.
+type Seguidas = HashMap<u32, BTreeMap<usize, [f32; 4]>>;
 
 // ---------------------------------------------------------------------------
 // La cola en disco: si se cierra Ombra, al volver a abrirlo sigue donde estaba
@@ -211,6 +216,8 @@ struct RevisionGuardada {
     opciones: Opciones,
     analisis: Analisis,
     borrador: Option<serde_json::Value>,
+    #[serde(default)]
+    seguidas: Seguidas,
 }
 
 impl PendienteGuardado {
@@ -243,6 +250,7 @@ fn guardar_cola(app: &AppHandle) {
         opciones: r.opciones.clone(),
         analisis: (*r.analisis).clone(),
         borrador: r.borrador.clone(),
+        seguidas: r.seguidas.clone(),
     }));
     let ruta = ruta_cola(app);
     if cola.pendientes.is_empty() && cola.revisiones.is_empty() {
@@ -403,11 +411,16 @@ fn hilo_trabajo(app: AppHandle, cola: Arc<Cola>) {
                         let estado = app.state::<Estado>();
                         // el control se quita antes: al guardar la revisión se crea otro
                         cola.controles.lock().unwrap().remove(&id);
-                        estado
-                            .revisiones
-                            .lock()
-                            .unwrap()
-                            .insert(id.clone(), EnRevision { ruta, opciones, analisis: Arc::new(a), borrador: None });
+                        estado.revisiones.lock().unwrap().insert(
+                            id.clone(),
+                            EnRevision {
+                                ruta,
+                                opciones,
+                                analisis: Arc::new(a),
+                                borrador: None,
+                                seguidas: Seguidas::new(),
+                            },
+                        );
                         emitir_aqui(
                             Progreso::nuevo(Fase::Revision, 1.0).con_caras(encontrados).con_palabras(sugeridas),
                         );
@@ -698,7 +711,13 @@ fn restaurar(app: AppHandle, estado: State<Estado>) -> usize {
         avisos.push((id.clone(), p));
         estado.revisiones.lock().unwrap().insert(
             id,
-            EnRevision { ruta: r.ruta, opciones: r.opciones, analisis: Arc::new(r.analisis), borrador: r.borrador },
+            EnRevision {
+                ruta: r.ruta,
+                opciones: r.opciones,
+                analisis: Arc::new(r.analisis),
+                borrador: r.borrador,
+                seguidas: r.seguidas,
+            },
         );
     }
     {
@@ -820,10 +839,19 @@ struct ZonaUi {
     caja: [f32; 4],
     desde: usize,
     hasta: usize,
+    /// sigue el movimiento (id devuelto por `seguir_zona`)
+    #[serde(default)]
+    seguida: Option<u32>,
 }
 
 impl PlanUi {
+    #[cfg(test)]
     fn plan(&self) -> Plan {
+        self.plan_con(&Seguidas::new())
+    }
+
+    /// El plan del motor; las zonas seguidas se buscan en `seguidas`.
+    fn plan_con(&self, seguidas: &Seguidas) -> Plan {
         Plan {
             visibles: self.visibles.clone(),
             manuales: self
@@ -835,6 +863,7 @@ impl PlanUi {
                         caja: [a.min(c), b.min(d), a.max(c), b.max(d)],
                         desde: z.desde.min(z.hasta),
                         hasta: z.desde.max(z.hasta),
+                        seguida: z.seguida.and_then(|i| seguidas.get(&i).cloned()),
                     }
                 })
                 .collect(),
@@ -860,6 +889,23 @@ struct VistaUi {
     original: String,
     tapada: String,
     cajas: Vec<CajaUi>,
+    /// dónde están en este fotograma las zonas que siguen el movimiento
+    seguidas: Vec<(u32, [f32; 4])>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SeguidaUi {
+    seguida: u32,
+    desde: usize,
+    hasta: usize,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AvanceSeguimiento {
+    id: String,
+    avance: f32,
 }
 
 #[tauri::command]
@@ -911,6 +957,8 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
     if a.tipo == Tipo::Audio {
         return Err("un audio no tiene imagen".into());
     }
+    let seguidas =
+        app.state::<Estado>().revisiones.lock().unwrap().get(&id).map(|r| r.seguidas.clone()).unwrap_or_default();
     let idioma = idioma_actual(&app.state::<Estado>());
     tauri::async_runtime::spawn_blocking(move || {
         let f = fotograma.min(a.fotogramas.saturating_sub(1));
@@ -932,7 +980,8 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
                 img
             }
         };
-        let plan = plan.plan();
+        let plan = plan.plan_con(&seguidas);
+        let en_este: Vec<(u32, [f32; 4])> = seguidas.iter().filter_map(|(i, m)| m.get(&f).map(|c| (*i, *c))).collect();
         let efecto = plan.efecto.unwrap_or(opciones.efecto);
         let k = img.w as f32 / a.w.max(1) as f32;
         let mut tapada = img.clone();
@@ -949,11 +998,52 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
                 tapada: !plan.visibles.contains(&id),
             })
             .collect();
-        Ok::<_, Error>(VistaUi { fotograma: f, original: jpeg_url(&img), tapada: jpeg_url(&tapada), cajas })
+        Ok::<_, Error>(VistaUi {
+            fotograma: f,
+            original: jpeg_url(&img),
+            tapada: jpeg_url(&tapada),
+            cajas,
+            seguidas: en_este,
+        })
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.mensaje(&idioma))
+}
+
+/// Sigue el movimiento de una zona marcada a mano en el fotograma `fotograma`.
+/// Avisa del avance con el evento "seguimiento".
+#[tauri::command]
+async fn seguir_zona(app: AppHandle, id: String, caja: [f32; 4], fotograma: usize) -> Result<SeguidaUi, String> {
+    let (ruta, _, a) = en_revision(&app, &id)?;
+    let idioma = idioma_actual(&app.state::<Estado>());
+    let app2 = app.clone();
+    let id2 = id.clone();
+    let cajas = tauri::async_runtime::spawn_blocking(move || {
+        let mut ultimo = -1.0f32;
+        let mut avance = |f: f32| {
+            if f - ultimo >= 0.02 || f >= 1.0 {
+                ultimo = f;
+                let _ = app2.emit("seguimiento", AvanceSeguimiento { id: id2.clone(), avance: f });
+            }
+        };
+        ombra_motor::seguir::seguir_zona(&ruta, &a, caja, fotograma, &mut avance, &Control::new())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.mensaje(&idioma))?;
+    let desde = cajas.keys().next().copied().unwrap_or(fotograma);
+    let hasta = cajas.keys().last().copied().unwrap_or(fotograma);
+    let estado = app.state::<Estado>();
+    let seguida = {
+        let mut r = estado.revisiones.lock().unwrap();
+        let rev = r.get_mut(&id).ok_or("ya no está en revisión")?;
+        let n = rev.seguidas.keys().max().map_or(1, |m| m + 1);
+        rev.seguidas.insert(n, cajas);
+        n
+    };
+    guardar_cola(&app);
+    Ok(SeguidaUi { seguida, desde, hasta })
 }
 
 /// Guarda un archivo revisado: pasa a la cola, delante de los que aún se analizan.
@@ -973,7 +1063,7 @@ fn guardar_revision(app: AppHandle, estado: State<Estado>, id: String, plan: Pla
         ruta: e.ruta,
         opciones: e.opciones,
         control,
-        tarea: Tarea::Guardar { analisis: e.analisis, plan: plan.plan() },
+        tarea: Tarea::Guardar { analisis: e.analisis, plan: plan.plan_con(&e.seguidas) },
     });
     estado.cola.hay_trabajo.notify_all();
     guardar_cola(&app);
@@ -1054,6 +1144,7 @@ fn main() {
             ver_fotograma,
             guardar_revision,
             borrador_revision,
+            seguir_zona,
             restaurar,
             miniatura,
             mostrar,
@@ -1085,7 +1176,7 @@ mod pruebas {
         .unwrap();
         let p = ui.plan();
         assert_eq!(p.visibles, vec![3]);
-        assert_eq!(p.manuales[0], ZonaManual { caja: [10.0, 20.0, 50.0, 60.0], desde: 2, hasta: 9 });
+        assert_eq!(p.manuales[0], ZonaManual::quieta([10.0, 20.0, 50.0, 60.0], 2, 9));
         assert_eq!(p.efecto, Some(Efecto::Negro));
         // sin nada: se tapa todo con el efecto de los ajustes
         let p: PlanUi = serde_json::from_str("{}").unwrap();

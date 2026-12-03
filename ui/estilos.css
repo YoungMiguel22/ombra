@@ -625,3 +625,5 @@ kbd {
   position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 5px; font-size: 10.5px; font-weight: 650;
   background: var(--acento); color: var(--sobre-acento);
 }
+.rev-caja.manual.seguida { border-style: dashed; border-width: 2px; }
+.rev-zona-acciones .btn:disabled { opacity: 0.6; cursor: progress; }

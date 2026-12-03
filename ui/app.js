@@ -19,6 +19,8 @@ const api = {
   guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
   borradorRevision: (id, borrador) => invoke("borrador_revision", { id, borrador }),
   restaurar: () => invoke("restaurar"),
+  seguirZona: (id, caja, fotograma) => invoke("seguir_zona", { id, caja, fotograma }),
+  alSeguir: (cb) => tauri.event.listen("seguimiento", (e) => cb(e.payload)),
   mostrar: (ruta) => invoke("mostrar", { ruta }),
   abrir: (ruta) => invoke("abrir", { ruta }),
   version: () => invoke("version"),
@@ -467,7 +469,7 @@ const rev = {
 function planActual() {
   return {
     visibles: [...rev.visibles],
-    manuales: rev.manuales.map(({ caja, desde, hasta }) => ({ caja, desde, hasta })),
+    manuales: rev.manuales.map(({ caja, desde, hasta, seguida }) => ({ caja, desde, hasta, seguida: seguida ?? null })),
     efecto: rev.efecto,
     pitar: [...rev.pitar].sort((a, b) => a - b),
   };
@@ -632,7 +634,7 @@ function cambioRevision() {
   const id = rev.id;
   const borrador = {
     visibles: [...rev.visibles],
-    manuales: rev.manuales,
+    manuales: rev.manuales.map(({ siguiendo, ...z }) => z),
     pitar: [...rev.pitar],
     efecto: rev.efecto,
     grupos: rev.grupos ?? [],
@@ -658,6 +660,7 @@ function pedirFotograma(ya = false) {
       $("revOriginal").src = v.original;
       $("revTapada").src = v.tapada;
       rev.cajas = v.cajas;
+      rev.enSeguidas = new Map(v.seguidas ?? []);
       pintarCapa();
     })
     .catch((err) => {
@@ -746,9 +749,12 @@ function pintarCapa() {
   }
   rev.manuales.forEach((z, i) => {
     if (rev.f < z.desde || rev.f > z.hasta) return;
+    // las que siguen el movimiento están donde diga el último fotograma pedido
+    const caja = z.seguida ? rev.enSeguidas?.get(z.seguida) : z.caja;
+    if (!caja) return;
     const d = document.createElement("div");
-    d.className = "rev-caja manual";
-    situar(d, z.caja);
+    d.className = "rev-caja manual" + (z.seguida ? " seguida" : "");
+    situar(d, caja);
     const x = document.createElement("button");
     x.type = "button";
     x.className = "rev-quitar";
@@ -801,7 +807,7 @@ function prepararDibujo() {
     // un clic suelto no es una zona
     const minimo = Math.max(rev.datos.ancho, rev.datos.alto) * 0.012;
     if (c[2] - c[0] < minimo || c[3] - c[1] < minimo) return;
-    rev.manuales.push({ caja: c, desde: 0, hasta: ultimo() });
+    rev.manuales.push({ caja: c, desde: 0, hasta: ultimo(), marcada: rev.f });
     pintarZonas();
     pintarResumenRevision();
     pedirFotograma(true);
@@ -1021,12 +1027,40 @@ function pintarZonas() {
     if (esVideo()) {
       const cuando = document.createElement("div");
       cuando.className = "rev-cara-sub";
-      cuando.textContent =
+      const tramo =
         z.desde === 0 && z.hasta === ultimo()
           ? t("todoElVideo")
           : t("desdeHasta", { desde: reloj(segundoDe(z.desde)), hasta: reloj(segundoDe(z.hasta + 1)) });
+      cuando.textContent =
+        z.siguiendo != null
+          ? t("siguiendo", { pct: `${Math.round(z.siguiendo * 100)} %` })
+          : z.seguida
+            ? `${t("sigueMovimiento")} · ${tramo}`
+            : tramo;
       const acciones = document.createElement("div");
       acciones.className = "rev-zona-acciones";
+      // seguir el movimiento (o volver a dejarla quieta)
+      const mover = document.createElement("div");
+      mover.className = "rev-zona-acciones";
+      if (z.siguiendo != null) {
+        const b = boton(t("siguiendoCorto"), "", () => {});
+        b.disabled = true;
+        mover.append(b);
+      } else if (z.seguida) {
+        mover.append(
+          boton(t("dejarQuieta"), "fantasma", () => {
+            z.seguida = null;
+            pintarZonas();
+            pintarResumenRevision();
+            pedirFotograma(true);
+          }),
+        );
+      } else {
+        const b = boton(t("seguirMovimiento"), "", () => seguirZona(z));
+        b.title = t("seguirMovimientoT");
+        mover.append(b);
+      }
+
       const cambiar = (campo) => () => {
         z[campo] = rev.f;
         if (z.desde > z.hasta) [z.desde, z.hasta] = campo === "desde" ? [z.desde, ultimo()] : [0, z.hasta];
@@ -1038,12 +1072,32 @@ function pintarZonas() {
         boton(t("empiezaAqui"), "", cambiar("desde")),
         boton(t("terminaAqui"), "", cambiar("hasta")),
       );
-      li.append(cuando, lineaTiempo([[z.desde, z.hasta]], "rev-pista-cara manual"), acciones);
+      li.append(cuando, lineaTiempo([[z.desde, z.hasta]], "rev-pista-cara manual"), acciones, mover);
     }
     lista.append(li);
   });
   pintarMarcas();
   pintarTiempo();
+}
+
+/** Sigue el movimiento de una zona dibujada (lo hace el motor; tarda un poco). */
+async function seguirZona(z) {
+  const id = rev.id;
+  z.siguiendo = 0;
+  pintarZonas();
+  anunciar(t("siguiendo", { pct: "0 %" }));
+  try {
+    const r = await api.seguirZona(id, z.caja, z.marcada ?? rev.f);
+    Object.assign(z, { seguida: r.seguida, desde: r.desde, hasta: r.hasta });
+    anunciar(t("seguidaLista"));
+  } catch (err) {
+    avisar(String(err));
+  }
+  delete z.siguiendo;
+  if (rev.id !== id) return;
+  pintarZonas();
+  pintarResumenRevision();
+  pedirFotograma(true);
 }
 
 function pintarResumenRevision() {
@@ -1113,6 +1167,13 @@ function prepararRevision() {
   });
   $("revGuardar").addEventListener("click", guardarRevisionActual);
   $("revTodas").addEventListener("click", () => alternarTodas("cara"));
+  api.alSeguir((p) => {
+    if (p.id !== rev.id) return;
+    const z = rev.manuales.find((m) => m.siguiendo != null);
+    if (!z) return;
+    z.siguiendo = p.avance;
+    pintarZonas();
+  });
   $("revTodosTextos").addEventListener("click", () => alternarTodas("texto"));
   $("revTranscripcion").addEventListener("click", (e) => {
     const b = e.target.closest(".rev-palabra");

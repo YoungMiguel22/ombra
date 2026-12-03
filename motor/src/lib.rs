@@ -10,6 +10,7 @@ pub mod modelo;
 pub mod procesar;
 pub mod revision;
 pub mod seguimiento;
+pub mod seguir;
 pub mod texto;
 pub mod tipos;
 pub mod transcripcion;
