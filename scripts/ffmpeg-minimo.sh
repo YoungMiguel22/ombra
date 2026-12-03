@@ -56,7 +56,7 @@ if [ "$SISTEMA" = windows ]; then
 else
   if [ "$SISTEMA" = mac ]; then
     # Homebrew: x264, lame y opus traen su versión estática (.a); dav1d se compila aquí
-    brew install nasm pkg-config meson ninja x264 lame opus
+    brew install nasm pkg-config meson ninja x264 lame opus mpg123
     GPU=(--enable-videotoolbox --enable-encoder=h264_videotoolbox)
   fi
   if [ ! -f "$PREFIJO/lib/libdav1d.a" ]; then
@@ -79,7 +79,8 @@ else
   LIBS=(x264 mp3lame opus z)
   DIRS=(/usr/lib /usr/lib64)
   if [ "$SISTEMA" = mac ]; then
-    LIBS=(x264 mp3lame opus)
+    # LAME 4 usa mpg123: también estática
+    LIBS=(x264 mp3lame opus mpg123)
     DIRS=("$(brew --prefix)/lib" "$(brew --prefix)/opt")
   fi
   for lib in "${LIBS[@]}"; do
@@ -90,6 +91,11 @@ else
   done
   # glibc no se enlaza estática (no es portable); el resto sí
   ESTATICO=(--extra-ldflags="-L$PREFIJO/lib" --extra-libs="-lpthread -lm")
+  if [ "$SISTEMA" = mac ]; then
+    # las cabeceras de Homebrew no están donde el compilador mira por defecto
+    ESTATICO=(--extra-cflags="-I$(brew --prefix)/include" --extra-ldflags="-L$PREFIJO/lib"
+      --extra-libs="-lpthread -lm -lmpg123")
+  fi
 fi
 
 # --- ffmpeg ------------------------------------------------------------------
