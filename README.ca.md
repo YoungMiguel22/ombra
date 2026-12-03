@@ -106,7 +106,6 @@ Ombra està en **català**, **castellà** i **anglès**:
 - **Versions portables i .deb**: el primer cop que s'obre apareix una pantalla per triar l'idioma
   (suggereix el del sistema).
 - Es pot canviar en qualsevol moment amb el selector de dalt a la dreta.
-- L'eina de consola fa servir `--idioma ca|es|en` (o l'idioma del sistema).
 
 ## Descàrregues
 
@@ -173,75 +172,6 @@ molts idiomes més), paraula a paraula i amb el moment en què es diu cadascuna.
 semblen dades personals: noms, números (telèfons, DNI, portals), correus i el que ve després de «em
 dic» o «carrer». En desar, aquests moments es tapen amb un xiulet o amb silenci, després de
 canviar la veu.
-
-## Desenvolupament
-
-Necessites [Rust](https://rustup.rs), la CLI de Tauri (`cargo install tauri-cli --version "^2"`) i
-[CMake](https://cmake.org), un compilador de C++ i [LLVM/Clang](https://releases.llvm.org) (per
-compilar whisper.cpp; a Windows, el compilador de C++ són les Build Tools de Visual Studio que ja
-fa servir Rust).
-A Linux, a més, les [dependències de Tauri](https://tauri.app/start/prerequisites/)
-(`libwebkit2gtk-4.1-dev` i companyia).
-
-```bash
-# 1. Baixar els models (cares, text, veu) i ffmpeg (no van al repositori)
-bash scripts/preparar.sh                                        # Linux
-powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1   # Windows
-
-# 2. Provar i executar
-cargo test -p ombra-motor --release   # proves del motor
-cargo tauri dev                           # obre l'aplicació
-cargo tauri build                         # crea l'instal·lador del sistema on siguis
-```
-
-Eina de consola, útil per a carpetes senceres o scripts:
-
-```bash
-cargo run --release --bin ombra-cli -- video.mp4 fotos/ --voz grave --efecto desenfocar --salida anonimitzats/ --idioma ca
-```
-
-### Estructura
-
-```
-motor/                   biblioteca en Rust amb tot el processament (sense interfície)
-  src/detector.rs        YuNet: encaix 640x640, mosaics i descodificació
-  src/modelo.rs          càrrega del model amb tract (incrustat a l'executable)
-  src/seguimiento.rs     seguiment de cares i emplenat de forats
-  src/texto.rs           detecció de text (PP-OCRv3): del mapa de probabilitat a requadres
-  src/transcripcion.rs   transcripció (Whisper), suggeriment de dades personals i xiulets
-  src/revision.rs        revisió: resultat de l'anàlisi i pla (què es tapa i què no)
-  src/imagen.rs          pixelar / difuminar / tapar
-  src/voz.rs             anonimització de veu (WSOLA, remostreig, formants, FFT)
-  src/ffmpeg.rs          lectura i escriptura de vídeo i àudio amb ffmpeg
-  src/foto.rs            fotos (orientació EXIF, desar sense metadades)
-  src/procesar.rs        fotos, vídeos i àudios de principi a fi (anàlisi en paral·lel)
-  src/tipos.rs           tipus comuns i missatges d'error en els 3 idiomes
-  src/bin/ombra-cli.rs  eina de consola
-  tests/                 proves
-src-tauri/               aplicació d'escriptori (Tauri 2): finestra, cua, configuració
-  nsis/                  instal·lador: textos en català i desat de l'idioma triat
-ui/                      interfície (HTML, CSS i JavaScript sense dependències)
-  i18n.js                textos de la interfície en els 3 idiomes
-scripts/preparar.*       baixada dels models i de ffmpeg (complet, per desenvolupar)
-scripts/ffmpeg-minimo.sh compila l'ffmpeg retallat que fan servir els instal·ladors
-```
-
-### Afegir o corregir una traducció
-
-- Interfície: `ui/i18n.js` (un bloc per idioma).
-- Missatges d'error i diàlegs: crides a `tr(idioma, "català", "castellano", "English")` a
-  `motor/src/tipos.rs` i `src-tauri/src/main.rs`.
-- Instal·lador de Windows: `src-tauri/nsis/Catalan.nsh` (el castellà i l'anglès els porta Tauri).
-
-## Publicar una versió
-
-Les compilacions les fa GitHub Actions (`.github/workflows/compilar.yml`) a Windows i Linux.
-
-1. Canvia la versió a `Cargo.toml` (`[workspace.package]`) i a `src-tauri/tauri.conf.json`.
-2. `git commit -am "Versió 1.1.0"`
-3. `git tag v1.1.0 && git push && git push --tags`
-
-En uns minuts apareixen els 4 fitxers descarregables a **Releases**.
 
 ## Llicència
 

@@ -300,7 +300,7 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
                     rotacion = v;
                 }
             } else if let Some(resto) = l.strip_prefix("rotate") {
-                if let Some(v) = resto.trim_start_matches([' ', ':']).trim().parse::<f64>().ok() {
+                if let Ok(v) = resto.trim_start_matches([' ', ':']).trim().parse::<f64>() {
                     rotacion = v;
                 }
             }

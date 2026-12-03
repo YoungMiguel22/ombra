@@ -77,6 +77,13 @@ jobs:
         shell: bash
         run: bash scripts/preparar.sh ${{ matrix.triple }}
 
+      - name: Formato y clippy
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Pruebas del motor
         shell: bash
         run: |

@@ -94,8 +94,8 @@ impl Seguidor {
             usada_c[j] = true;
             let p = &mut self.pistas[i];
             let nueva = cajas[j];
-            for k in 0..4 {
-                p.vel[k] = (nueva[k] - p.caja[k]) * 0.6 + p.vel[k] * 0.4;
+            for ((v, n), c) in p.vel.iter_mut().zip(nueva).zip(p.caja) {
+                *v = (n - c) * 0.6 + *v * 0.4;
             }
             p.caja = nueva;
             p.perdidos = 0;

@@ -107,7 +107,6 @@ Ombra is available in **Catalan**, **Spanish** and **English**:
 - **Portable versions and .deb**: the first time it opens, a screen asks you to choose the
   language (it suggests the system one).
 - You can change it at any time with the selector at the top right.
-- The command-line tool uses `--idioma ca|es|en` (or the system language).
 
 ## Downloads
 
@@ -177,76 +176,6 @@ English and many more languages), word by word and with the moment each word is 
 look like personal data are marked: names, numbers (phone numbers, ID numbers, house numbers),
 email addresses, and what comes after "my name is" or "street". When saving, those moments are
 covered with a bleep or with silence, after the voice change.
-
-## Development
-
-You need [Rust](https://rustup.rs), the Tauri CLI (`cargo install tauri-cli --version "^2"`) and
-[CMake](https://cmake.org), a C++ compiler and [LLVM/Clang](https://releases.llvm.org) (to build
-whisper.cpp; on Windows, the C++ compiler is the Visual Studio Build Tools that Rust already uses).
-On Linux, also the [Tauri dependencies](https://tauri.app/start/prerequisites/)
-(`libwebkit2gtk-4.1-dev` and friends).
-
-```bash
-# 1. Download the models (faces, text, speech) and ffmpeg (they are not in the repository)
-bash scripts/preparar.sh                                        # Linux
-powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1   # Windows
-
-# 2. Test and run
-cargo test -p ombra-motor --release   # engine tests
-cargo tauri dev                           # opens the app
-cargo tauri build                         # builds the installer for your current system
-```
-
-Command-line tool, handy for whole folders or scripts:
-
-```bash
-cargo run --release --bin ombra-cli -- video.mp4 photos/ --voz grave --efecto desenfocar --salida anonymized/ --idioma en
-```
-
-### Layout
-
-The code is written in Spanish (identifiers and comments).
-
-```
-motor/                   Rust library with all the processing (no UI)
-  src/detector.rs        YuNet: 640x640 letterbox, tiles and decoding
-  src/modelo.rs          model loading with tract (embedded in the executable)
-  src/seguimiento.rs     face tracking and gap filling
-  src/texto.rs           text detection (PP-OCRv3): probability map to boxes
-  src/transcripcion.rs   transcription (Whisper), personal data suggestions and bleeps
-  src/revision.rs        review: analysis result and plan (what is covered and what is not)
-  src/imagen.rs          pixelate / blur / cover
-  src/voz.rs             voice anonymization (WSOLA, resampling, formants, FFT)
-  src/ffmpeg.rs          reading and writing video and audio with ffmpeg
-  src/foto.rs            photos (EXIF orientation, saving without metadata)
-  src/procesar.rs        photos, videos and audio end to end (parallel analysis)
-  src/tipos.rs           shared types and error messages in the 3 languages
-  src/bin/ombra-cli.rs  command-line tool
-  tests/                 tests
-src-tauri/               desktop app (Tauri 2): window, queue, settings
-  nsis/                  installer: Catalan strings and saving the chosen language
-ui/                      interface (HTML, CSS and dependency-free JavaScript)
-  i18n.js                interface strings in the 3 languages
-scripts/preparar.*       downloads the models and ffmpeg (full, for development)
-scripts/ffmpeg-minimo.sh builds the trimmed-down ffmpeg the installers use
-```
-
-### Adding or fixing a translation
-
-- Interface: `ui/i18n.js` (one block per language).
-- Error messages and dialogs: calls to `tr(idioma, "català", "castellano", "English")` in
-  `motor/src/tipos.rs` and `src-tauri/src/main.rs`.
-- Windows installer: `src-tauri/nsis/Catalan.nsh` (Spanish and English come with Tauri).
-
-## Publishing a release
-
-Builds are made by GitHub Actions (`.github/workflows/compilar.yml`) on Windows and Linux.
-
-1. Change the version in `Cargo.toml` (`[workspace.package]`) and in `src-tauri/tauri.conf.json`.
-2. `git commit -am "Version 1.1.0"`
-3. `git tag v1.1.0 && git push && git push --tags`
-
-A few minutes later the 4 downloadable files appear under **Releases**.
 
 ## License
 
