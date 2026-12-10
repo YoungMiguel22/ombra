@@ -63,6 +63,9 @@
 Only the first audio track of a video is kept, and subtitle tracks are removed (they may contain
 names). When that happens, Ombra says so in the review and when it finishes.
 
+HDR videos (the default on iPhones and many Android phones, including Dolby Vision) are saved in
+standard colour (SDR), so they look right on any screen and in any app instead of grey and washed out.
+
 ## Review before saving
 
 When a file has been analysed, the review screen opens with everything Ombra found:

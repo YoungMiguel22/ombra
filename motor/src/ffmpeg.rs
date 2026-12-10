@@ -128,6 +128,21 @@ pub struct InfoVideo {
     pub fps_num: f64,
     /// estimado (para la barra de progreso)
     pub fotogramas: usize,
+    /// HDR (HLG o PQ, como los vídeos del iPhone): se pasa a colores normales al leerlo
+    pub hdr: bool,
+}
+
+/// Transferencias HDR: HLG (iPhone, Android, Dolby Vision 8.4) y PQ (HDR10).
+fn es_hdr(transferencia: &str) -> bool {
+    matches!(transferencia, "arib-std-b67" | "smpte2084")
+}
+
+/// Filtro para reescalar a w x h. En HDR, además, pasa los colores a SDR (BT.709)
+/// comprimiendo con suavidad las luces altas en vez de quemarlas.
+pub(crate) fn escala(w: usize, h: usize, hdr: bool) -> String {
+    let color =
+        if hdr { ":out_primaries=bt709:out_transfer=bt709:out_color_matrix=bt709:intent=perceptual" } else { "" };
+    format!("scale={w}:{h}:flags=area{color}")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -216,7 +231,8 @@ pub fn analizar_ffprobe(json: &str) -> Option<InfoMedio> {
                     .and_then(|n| n.parse::<usize>().ok())
                     .filter(|n| *n > 0)
                     .unwrap_or(((duracion * fps_num).round() as usize).max(1));
-                video = Some(InfoVideo { w: w as usize, h: h as usize, fps, fps_num, fotogramas });
+                let hdr = st["color_transfer"].as_str().is_some_and(es_hdr);
+                video = Some(InfoVideo { w: w as usize, h: h as usize, fps, fps_num, fotogramas, hdr });
             }
             _ => {}
         }
@@ -249,6 +265,7 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
     let mut pistas_audio = 0;
     let mut subtitulos = 0;
     let mut video: Option<(usize, usize, f64)> = None;
+    let mut hdr = false;
     let mut rotacion = 0.0f64;
     let mut en_video = false;
 
@@ -289,6 +306,8 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
                     }
                 }
                 if let Some((w, h)) = dims {
+                    // "yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67)"
+                    hdr = palabras.iter().any(|p| p.split(['/', '(', ')']).any(es_hdr));
                     video = Some((w, h, fps.unwrap_or(30.0)));
                     en_video = true;
                 }
@@ -316,7 +335,7 @@ pub fn analizar_info(texto: &str) -> InfoMedio {
         }
         let fps = format!("{fps_num}");
         let fotogramas = ((duracion * fps_num).round() as usize).max(1);
-        InfoVideo { w, h, fps, fps_num, fotogramas }
+        InfoVideo { w, h, fps, fps_num, fotogramas, hdr }
     });
     InfoMedio { video, audio, duracion, pistas_audio, subtitulos }
 }
@@ -341,21 +360,21 @@ pub struct LectorFotogramas {
 }
 
 impl LectorFotogramas {
-    pub fn abrir(ruta: &Path, fps: &str, w: usize, h: usize) -> Resultado<Self> {
-        Self::con_formato(ruta, fps, w, h, "rgb24", 3)
+    pub fn abrir(ruta: &Path, fps: &str, w: usize, h: usize, hdr: bool) -> Resultado<Self> {
+        Self::con_formato(ruta, fps, w, h, hdr, "rgb24", 3)
     }
 
     /// Igual, pero en escala de grises (1 byte por píxel).
-    pub fn abrir_gris(ruta: &Path, fps: &str, w: usize, h: usize) -> Resultado<Self> {
-        Self::con_formato(ruta, fps, w, h, "gray", 1)
+    pub fn abrir_gris(ruta: &Path, fps: &str, w: usize, h: usize, hdr: bool) -> Resultado<Self> {
+        Self::con_formato(ruta, fps, w, h, hdr, "gray", 1)
     }
 
-    fn con_formato(ruta: &Path, fps: &str, w: usize, h: usize, pix: &str, bytes: usize) -> Resultado<Self> {
+    fn con_formato(ruta: &Path, fps: &str, w: usize, h: usize, hdr: bool, pix: &str, bytes: usize) -> Resultado<Self> {
         let mut child = comando()
             .args(["-v", "error", "-i"])
             .arg(ruta)
             .args(["-map", "0:v:0", "-vf"])
-            .arg(format!("fps={fps},scale={w}:{h}:flags=area"))
+            .arg(format!("fps={fps},{}", escala(w, h, hdr)))
             .args(["-f", "rawvideo", "-pix_fmt", pix, "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -398,7 +417,7 @@ impl Drop for LectorFotogramas {
 }
 
 /// Un solo fotograma del vídeo en el segundo `t`, reescalado a w x h (para la revisión).
-pub fn fotograma(ruta: &Path, t: f64, w: usize, h: usize) -> Resultado<Vec<u8>> {
+pub fn fotograma(ruta: &Path, t: f64, w: usize, h: usize, hdr: bool) -> Resultado<Vec<u8>> {
     let tam = w * h * 3;
     // cerca del final la duración es aproximada: si no sale nada, se prueba un poco antes
     for atras in [0.0, 0.5, 2.0] {
@@ -407,7 +426,7 @@ pub fn fotograma(ruta: &Path, t: f64, w: usize, h: usize) -> Resultado<Vec<u8>> 
             .args(["-v", "error", "-ss", &ts, "-i"])
             .arg(ruta)
             .args(["-map", "0:v:0", "-frames:v", "1", "-vf"])
-            .arg(format!("scale={w}:{h}:flags=area"))
+            .arg(escala(w, h, hdr))
             .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
@@ -592,7 +611,12 @@ impl Codificador {
             if !matches!(audio, AudioSalida::Ninguno) {
                 c.args(["-map", "1:a:0?"]);
             }
-            c.args(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]);
+            // RGB -> YUV con la matriz BT.709 y etiquetado como tal: es lo que
+            // suponen los reproductores (sin esto, verdes y rojos salen desviados)
+            c.args([
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv:out_primaries=bt709:out_transfer=bt709",
+            ]);
             c.args(params.codec.opciones(params.calidad));
             c.args([
                 "-c:a",

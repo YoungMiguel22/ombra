@@ -77,6 +77,7 @@ fn ffmpeg_lee_la_rotacion_y_los_fps() {
     let v = i.video.unwrap();
     assert_eq!((v.w, v.h), (360, 640));
     assert_eq!(v.fps, "29.97");
+    assert!(!v.hdr);
     assert!(i.audio);
     assert_eq!(i.duracion, 3.0);
 }
@@ -285,7 +286,7 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
     assert!((a.segundo(25) - 1.0).abs() < 1e-6);
 
     // un fotograma suelto para la vista previa
-    let f = ffmpeg::fotograma(&entrada, a.segundo(10), 160, 120).unwrap();
+    let f = ffmpeg::fotograma(&entrada, a.segundo(10), 160, 120, false).unwrap();
     assert_eq!(f.len(), 160 * 120 * 3);
 
     // la cara se deja a la vista; se tapa una esquina solo en el primer segundo
@@ -297,7 +298,7 @@ fn revision_de_video_sigue_la_cara_y_respeta_el_plan() {
     };
     let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
     let brillo = |t: f64, x: usize, y: usize| {
-        let f = ffmpeg::fotograma(&salida, t, 320, 240).unwrap();
+        let f = ffmpeg::fotograma(&salida, t, 320, 240, false).unwrap();
         let i = (y * 320 + x) * 3;
         f[i..i + 3].iter().map(|v| *v as u32).sum::<u32>()
     };
@@ -517,7 +518,7 @@ fn gif_animado_se_tapa_y_se_guarda_como_gif() {
     assert!(salida.to_string_lossy().ends_with("meme_anonimo.gif"), "{salida:?}");
     let info = ffmpeg::informacion(&salida).unwrap();
     assert!((info.duracion - 1.0).abs() < 0.2, "duración {}", info.duracion);
-    let f = ffmpeg::fotograma(&salida, 0.5, 160, 120).unwrap();
+    let f = ffmpeg::fotograma(&salida, 0.5, 160, 120, false).unwrap();
     let i = (60 * 160 + 80) * 3;
     assert!(f[i..i + 3].iter().all(|v| *v < 30), "no se tapó la cara en el GIF");
     let _ = std::fs::remove_dir_all(d);
@@ -626,6 +627,7 @@ fn ffprobe_lee_el_giro_las_pistas_y_los_subtitulos() {
     assert_eq!(v.fps, "30000/1001");
     assert!((v.fps_num - 29.97).abs() < 0.01);
     assert_eq!(v.fotogramas, 300);
+    assert!(!v.hdr);
     assert_eq!((i.audio, i.pistas_audio, i.subtitulos), (true, 2, 1));
     assert!((i.duracion - 10.01).abs() < 1e-6);
     // un MP3 con carátula es un audio, no un vídeo
@@ -709,7 +711,7 @@ fn una_zona_marcada_a_mano_sigue_el_movimiento() {
     let op = Opciones { efecto: Efecto::Negro, ..op };
     let salida = guardar(&entrada, &a, &plan, &op, &mut |_| {}, &Control::new()).unwrap();
     let brillo = |t: f64, x: usize, y: usize| {
-        let f = ffmpeg::fotograma(&salida, t, 320, 240).unwrap();
+        let f = ffmpeg::fotograma(&salida, t, 320, 240, false).unwrap();
         let i = (y * 320 + x) * 3;
         f[i..i + 3].iter().map(|v| *v as u32).sum::<u32>()
     };
@@ -725,4 +727,99 @@ impl Detector for Sin {
     fn detectar(&self, _img: &Imagen, _alta: bool) -> Resultado<Vec<Cara>> {
         Ok(Vec::new())
     }
+}
+
+/// Color de la barra `i` (de 7) de unas barras de colores en la fila `y`.
+fn barra(f: &[u8], w: usize, y: usize, i: usize) -> [u8; 3] {
+    let k = (y * w + (i * 2 + 1) * w / 14) * 3;
+    [f[k], f[k + 1], f[k + 2]]
+}
+
+#[test]
+fn video_hdr_del_iphone_se_ve_con_sus_colores() {
+    // HLG 10 bits en BT.2020, como graba un iPhone (barras de colores)
+    let d = carpeta("hdr");
+    let entrada = d.join("IMG_0002.MOV");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/datos/hlg.mov"), &entrada).unwrap();
+    let info = ffmpeg::informacion(&entrada).unwrap();
+    assert!(info.video.as_ref().unwrap().hdr, "no se detectó el HDR");
+    let texto = "  Stream #0:0: Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 640x360, 30 fps\n";
+    assert!(ffmpeg::analizar_info(texto).video.unwrap().hdr);
+
+    // leído tal cual, sale apagado: el cian tiene demasiado rojo
+    let apagado = ffmpeg::fotograma(&entrada, 0.5, 320, 180, false).unwrap();
+    assert!(barra(&apagado, 320, 50, 2)[0] > 65, "{:?}", barra(&apagado, 320, 50, 2));
+    let bien = ffmpeg::fotograma(&entrada, 0.5, 320, 180, true).unwrap();
+    let cian = barra(&bien, 320, 50, 2);
+    assert!(cian[0] < 55 && cian[2] > 100, "cian {cian:?}");
+
+    // el análisis y el vídeo guardado usan los colores corregidos
+    let op = Opciones { voz: PresetVoz::Ninguna, ..opciones() };
+    let a = analizar(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    assert!(a.hdr);
+    let salida = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    let s = ffmpeg::informacion(&salida).unwrap().video.unwrap();
+    assert!(!s.hdr, "la salida debe ser SDR");
+    let f = ffmpeg::fotograma(&salida, 0.5, 320, 180, false).unwrap();
+    let cian = barra(&f, 320, 50, 2);
+    assert!(cian[0] < 60 && cian[2] > 95, "cian guardado {cian:?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn el_video_guardado_conserva_los_colores() {
+    // los reproductores leen los vídeos HD con la matriz BT.709: el rojo
+    // tiene que seguir siendo el mismo rojo, sin desviarse
+    let d = carpeta("colores");
+    let entrada = d.join("barras.mp4");
+    let e = entrada.to_str().unwrap();
+    // barras de colores al 75 %
+    let cols = [[191, 191, 191], [191, 191, 0], [0, 191, 191], [0, 191, 0], [191, 0, 191], [191, 0, 0], [0, 0, 191]];
+    let png = d.join("barras.png");
+    image::RgbImage::from_fn(640, 360, |x, _| image::Rgb(cols[(x as usize * 7) / 640])).save(&png).unwrap();
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-loop",
+        "1",
+        "-framerate",
+        "25",
+        "-t",
+        "1",
+        "-i",
+        png.to_str().unwrap(),
+        "-c:v",
+        "libx264",
+        "-crf",
+        "0",
+        "-vf",
+        "scale=out_color_matrix=bt709:out_range=tv:out_primaries=bt709:out_transfer=bt709,format=yuv444p",
+        e,
+    ]);
+    let op = Opciones { voz: PresetVoz::Ninguna, calidad: Calidad::Alta, ..opciones() };
+    let salida = procesar_archivo(&entrada, &op, &Detectores::caras(&Falso), &mut |_| {}, &Control::new()).unwrap();
+    let crudo = d.join("crudo.rgb");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        salida.to_str().unwrap(),
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=in_color_matrix=bt709:in_range=tv",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        crudo.to_str().unwrap(),
+    ]);
+    let f = std::fs::read(&crudo).unwrap();
+    let rojo = barra(&f, 640, 100, 5);
+    assert!((rojo[0] as i32 - 191).abs() < 10 && rojo[1] < 12 && rojo[2] < 12, "rojo {rojo:?}");
+    let amarillo = barra(&f, 640, 100, 1);
+    assert!((amarillo[1] as i32 - 190).abs() < 10, "amarillo {amarillo:?}");
+    let _ = std::fs::remove_dir_all(d);
 }

@@ -232,7 +232,7 @@ fn analizar_video(
     let mut seguidor_texto = Seguidor::con(1_000_000, paso_texto + RELLENO, 1);
     // por cada cara, su mejor recorte (el más grande y claro)
     let mut minis: HashMap<u32, (f32, Imagen)> = HashMap::new();
-    let mut lector = LectorFotogramas::abrir(ruta, &v.fps, wa, ha)?;
+    let mut lector = LectorFotogramas::abrir(ruta, &v.fps, wa, ha, v.hdr)?;
     let mut n = 0usize;
     av.avisar(Progreso::nuevo(Fase::Analizando, 0.0));
     loop {
@@ -323,6 +323,7 @@ fn analizar_video(
         idioma_voz,
         quitado,
         fps_texto: v.fps.clone(),
+        hdr: v.hdr,
         audio: info.audio,
         imagen: None,
     })
@@ -413,7 +414,7 @@ fn tapar_y_codificar(
 ) -> Resultado<()> {
     let (w, h) = (a.w, a.h);
     let mut cod = Codificador::crear(parcial, w, h, &a.fps_texto, audio, params)?;
-    let mut lector = LectorFotogramas::abrir(ruta, &a.fps_texto, w, h)?;
+    let mut lector = LectorFotogramas::abrir(ruta, &a.fps_texto, w, h, a.hdr)?;
     let mut f = 0usize;
     av.avisar(Progreso::nuevo(Fase::Guardando, 0.0).con_caras(tapadas));
     while let Some(datos) = lector.siguiente()? {

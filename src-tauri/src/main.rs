@@ -1207,7 +1207,7 @@ async fn ver_fotograma(app: AppHandle, id: String, fotograma: usize, plan: PlanU
                     let k = (LADO_VISTA as f32 / a.w.max(a.h) as f32).min(1.0);
                     let (w, h) =
                         (((a.w as f32 * k).round() as usize).max(2), ((a.h as f32 * k).round() as usize).max(2));
-                    Imagen { data: ffmpeg::fotograma(&ruta, a.segundo(f), w, h)?, w, h }
+                    Imagen { data: ffmpeg::fotograma(&ruta, a.segundo(f), w, h, a.hdr)?, w, h }
                 } else {
                     encoger(&foto::abrir(&ruta)?, LADO_VISTA)
                 };
@@ -1318,7 +1318,7 @@ async fn miniatura(ruta: String) -> Option<String> {
                 let k = LADO_MINIATURA_LISTA as f32 / v.w.max(v.h) as f32;
                 let (w, h) = (((v.w as f32 * k).round() as usize).max(2), ((v.h as f32 * k).round() as usize).max(2));
                 let t = (info.duracion / 3.0).min(2.0);
-                Imagen { data: ffmpeg::fotograma(&ruta, t, w, h).ok()?, w, h }
+                Imagen { data: ffmpeg::fotograma(&ruta, t, w, h, v.hdr).ok()?, w, h }
             }
             Tipo::Audio => return None,
         };

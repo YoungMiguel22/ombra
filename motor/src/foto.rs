@@ -36,7 +36,21 @@ pub fn abrir(ruta: &Path) -> Resultado<Imagen> {
             let v = info.video.ok_or_else(|| Error::Abrir(e.to_string()))?;
             let r = ruta.to_string_lossy();
             let datos = ffmpeg::ejecutar(
-                &["-v", "error", "-i", &r, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                &[
+                    "-v",
+                    "error",
+                    "-i",
+                    &r,
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    &ffmpeg::escala(v.w, v.h, v.hdr),
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb24",
+                    "pipe:1",
+                ],
                 None,
             )?;
             if datos.len() < v.w * v.h * 3 {
@@ -94,6 +108,7 @@ pub fn analizar_foto(
         idioma_voz: None,
         quitado: (0, 0),
         fps_texto: String::new(),
+        hdr: false,
         audio: false,
         imagen: Some(img),
     })

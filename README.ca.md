@@ -63,6 +63,10 @@
 D'un vídeo només es conserva la primera pista d'àudio, i les pistes de subtítols es treuen (poden
 contenir noms). Quan passa, Ombra ho diu a la revisió i en acabar.
 
+Els vídeos HDR (els que graven per defecte l'iPhone i molts Android, també en Dolby Vision) es desen
+en color normal (SDR), perquè es vegin bé en qualsevol pantalla i programa, sense quedar grisos i
+apagats.
+
 ## Revisió abans de desar
 
 Quan un fitxer està analitzat, s'obre la pantalla de revisió amb tot el que Ombra ha trobat:

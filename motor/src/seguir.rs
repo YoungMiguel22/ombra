@@ -45,7 +45,7 @@ impl Fotogramas {
         let k = (LADO_MAX as f32 / a.w.max(a.h) as f32).min(k_memoria).min(1.0);
         let w = ((a.w as f32 * k).round() as usize).max(16);
         let h = ((a.h as f32 * k).round() as usize).max(16);
-        let mut lector = LectorFotogramas::abrir_gris(ruta, &a.fps_texto, w, h)?;
+        let mut lector = LectorFotogramas::abrir_gris(ruta, &a.fps_texto, w, h, a.hdr)?;
         let mut datos = Vec::with_capacity(n);
         while let Some(f) = lector.siguiente()? {
             control.comprobar()?;

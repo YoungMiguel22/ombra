@@ -83,6 +83,9 @@ pub struct Analisis {
     pub quitado: (usize, usize),
     pub(crate) fps_texto: String,
     pub(crate) audio: bool,
+    /// vídeo HDR: sus fotogramas se leen pasándolos a colores normales
+    #[serde(default)]
+    pub hdr: bool,
     /// la foto ya abierta, para no volver a leerla al guardar sin revisar
     #[serde(skip)]
     pub(crate) imagen: Option<Imagen>,
@@ -101,6 +104,7 @@ impl Analisis {
             idioma_voz: None,
             quitado: (0, 0),
             fps_texto: String::new(),
+            hdr: false,
             audio: true,
             imagen: None,
         }
