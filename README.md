@@ -82,6 +82,9 @@ When a file has been analysed, the review screen opens with everything Ombra fou
   decide only once.
 - **What is said**, word by word, with the suggested words already marked. Click a word to cover it
   or leave it. In videos, the word being said at each moment is underlined.
+- **Listen** before saving: play the sound *as it will be* (with the changed voice and the bleeps)
+  or the *original*. It starts at the last word you clicked, and the word being heard is
+  highlighted.
 - **Timeline** (videos): it shows when each face and text appears, what will be covered and when
   there is a bleep. Click a face to jump to it; step frame by frame with ← → (Shift + arrow = one
   second).

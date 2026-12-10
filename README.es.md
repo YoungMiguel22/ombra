@@ -86,6 +86,9 @@ encontrado:
   una sola vez.
 - **Lo que se dice**, palabra a palabra, con las sugeridas ya marcadas. Pulsa una palabra para
   taparla o dejarla. En los vídeos se subraya la palabra que se dice en cada momento.
+- **Escucha** antes de guardar: reproduce el sonido *como quedará* (con la voz cambiada y los
+  pitidos) o el *original*. Empieza en la última palabra que hayas pulsado, y se resalta la palabra
+  que suena.
 - **Línea de tiempo** (vídeos): muestra cuándo sale cada cara y cada texto, qué se tapa y cuándo
   hay un pitido. Pulsa una cara para ir a ella; avanza fotograma a fotograma con ← → (Mayús +
   flecha = un segundo).

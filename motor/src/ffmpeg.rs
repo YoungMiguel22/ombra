@@ -684,13 +684,20 @@ impl Drop for Codificador {
 // ---------------------------------------------------------------------------
 /// Decodifica el primer audio a mono float32 a la frecuencia `sr`.
 pub fn audio_mono(ruta: &Path, sr: usize) -> Resultado<Vec<f32>> {
+    audio_mono_tramo(ruta, sr, None)
+}
+
+/// Igual, pero solo `(desde, segundos)` del audio.
+pub fn audio_mono_tramo(ruta: &Path, sr: usize, tramo: Option<(f64, f64)>) -> Resultado<Vec<f32>> {
     let r = ruta.to_string_lossy();
     let srs = sr.to_string();
-    let b = ejecutar(
-        &["-v", "error", "-i", &r, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", &srs, "-f", "f32le", "pipe:1"],
-        None,
-    )
-    .map_err(|e| match e {
+    let mut args: Vec<String> = vec!["-v".into(), "error".into()];
+    if let Some((desde, segundos)) = tramo {
+        args.extend(["-ss".into(), format!("{:.3}", desde.max(0.0)), "-t".into(), format!("{:.3}", segundos.max(0.0))]);
+    }
+    args.extend(["-i", &r, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", &srs, "-f", "f32le", "pipe:1"].map(String::from));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let b = ejecutar(&args, None).map_err(|e| match e {
         Error::Otro(d) => Error::Abrir(d),
         otro => otro,
     })?;

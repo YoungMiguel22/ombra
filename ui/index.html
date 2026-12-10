@@ -299,6 +299,18 @@
               <h3 data-i18n="revVoz"></h3>
               <button id="revSugeridas" class="btn pequeno fantasma" type="button" data-i18n="restablecer"></button>
             </div>
+            <div id="revEscuchar" class="rev-escuchar" hidden>
+              <button id="revPlay" class="btn pequeno rev-play" type="button" aria-describedby="revOidoPista">
+                <span class="rev-play-icono" aria-hidden="true"></span><span id="revPlayTexto"></span>
+              </button>
+              <div id="revOido" class="segmentos" role="radiogroup" data-i18n-aria="oidoComo">
+                <button type="button" role="radio" data-valor="queda" data-i18n="oidoQueda"></button>
+                <button type="button" role="radio" data-valor="original" data-i18n="oidoOriginal"></button>
+              </div>
+              <span id="revOidoTiempo" class="rev-oido-tiempo"></span>
+              <audio id="revAudio" preload="auto"></audio>
+            </div>
+            <p id="revOidoPista" class="rev-vacio" hidden></p>
             <p id="revVozPista" class="rev-vacio"></p>
             <p id="revTranscripcion" class="rev-transcripcion"></p>
           </section>

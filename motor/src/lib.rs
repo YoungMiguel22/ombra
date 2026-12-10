@@ -17,7 +17,7 @@ pub mod transcripcion;
 pub mod voz;
 
 pub use imagen::Forma;
-pub use procesar::{analizar, es_resultado, guardar, procesar_archivo, tipo_de, Tipo};
+pub use procesar::{analizar, es_resultado, escuchar, guardar, procesar_archivo, tipo_de, Tipo};
 pub use revision::{Analisis, Clase, Hallazgo, Plan, ZonaManual};
 pub use tipos::*;
 pub use transcripcion::{Palabra, Pitido, Transcriptor};

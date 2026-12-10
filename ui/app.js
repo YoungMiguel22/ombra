@@ -15,6 +15,7 @@ const api = {
   archivosIniciales: () => invoke("archivos_iniciales"),
   cancelar: (id) => invoke("cancelar", { id: id ?? null }),
   datosRevision: (id) => invoke("datos_revision", { id }),
+  escuchar: (id, desde, segundos, comoQueda, plan) => invoke("escuchar", { id, desde, segundos, comoQueda, plan }),
   verFotograma: (id, fotograma, plan) => invoke("ver_fotograma", { id, fotograma, plan }),
   guardarRevision: (id, plan) => invoke("guardar_revision", { id, plan }),
   borradorRevision: (id, borrador) => invoke("borrador_revision", { id, borrador }),
@@ -583,6 +584,10 @@ const rev = {
   /** pidiendo los datos de una revisión (para no abrir dos a la vez) */
   abriendo: false,
   foco: null,
+  /** la última palabra que se ha tocado (para escuchar desde ahí) */
+  ultimaPalabra: null,
+  /** escuchar: "queda" (como quedará) u "original"; trozo que suena */
+  oido: { modo: "queda", sonando: false, desde: 0, pedido: 0, siguiente: null },
 };
 
 function planActual() {
@@ -683,7 +688,9 @@ async function abrirRevision(id) {
     resaltada: null,
     grupos: [],
     uniendo: null,
+    ultimaPalabra: null,
   });
+  pararEscucha();
   const b = datos.borrador;
   if (b) {
     // decisiones a medias de la última vez
@@ -714,6 +721,7 @@ async function abrirRevision(id) {
 
 function cerrarRevision() {
   if (!rev.id) return;
+  pararEscucha();
   clearTimeout(rev.espera);
   rev.id = null;
   rev.datos = null;
@@ -797,6 +805,7 @@ function irA(f) {
   if (!rev.datos) return;
   rev.f = Math.min(ultimo(), Math.max(0, Math.round(f)));
   pintarTiempo();
+  if (!rev.oido.sonando) pintarEscucha();
   cambioRevision();
   pedirFotograma();
 }
@@ -1074,8 +1083,16 @@ function alternarTodas(clase) {
 function pintarTranscripcion() {
   const { palabras } = rev.datos;
   const bloque = $("revBloqueVoz");
-  bloque.hidden = !palabras.length && !esAudio();
-  $("revVozPista").textContent = palabras.length ? t("revVozPista") : t("revVozVacia");
+  const sonido = !!rev.datos.sonido;
+  bloque.hidden = !palabras.length && !esAudio() && !sonido;
+  const pista = palabras.length ? t("revVozPista") : esAudio() ? t("revVozVacia") : "";
+  $("revVozPista").textContent = pista;
+  $("revVozPista").hidden = !pista;
+  $("revEscuchar").hidden = !sonido;
+  $("revOidoPista").hidden = !sonido;
+  $("revOidoPista").textContent = palabras.length ? t("oidoPistaPalabras") : esVideo() ? t("oidoPistaVideo") : "";
+  $("revOidoPista").hidden = !sonido || !$("revOidoPista").textContent;
+  pintarEscucha();
   $("revSugeridas").hidden = !palabras.length;
   const caja = $("revTranscripcion");
   caja.replaceChildren();
@@ -1094,6 +1111,122 @@ function pintarTranscripcion() {
     caja.append(b, " ");
   });
   marcarPalabraActual();
+}
+
+// ------------------------------------------------------------------ escuchar
+/** Segundos de cada trozo que se pide (se encadenan mientras suena). */
+const TROZO_OIDO = 12;
+
+/** Dónde empezar a escuchar: la última palabra tocada, el momento del vídeo o el principio. */
+function inicioEscucha() {
+  const p = rev.datos.palabras[rev.ultimaPalabra];
+  if (p) return Math.max(0, p.desde - 0.8);
+  if (esVideo()) return segundoDe(rev.f);
+  return 0;
+}
+
+/** Pide un trozo de audio (data:) al motor. */
+function pedirTrozo(desde) {
+  return api.escuchar(rev.id, desde, TROZO_OIDO, rev.oido.modo === "queda", planActual());
+}
+
+async function empezarEscucha(desde) {
+  const o = rev.oido;
+  const pedido = ++o.pedido;
+  o.sonando = true;
+  o.desde = desde;
+  o.siguiente = null;
+  pintarEscucha();
+  let url;
+  try {
+    url = await pedirTrozo(desde);
+  } catch (err) {
+    if (pedido === o.pedido) pararEscucha();
+    avisar(t("oidoError") + " " + String(err));
+    return;
+  }
+  if (pedido !== o.pedido || !o.sonando) return;
+  const audio = $("revAudio");
+  audio.src = url;
+  try {
+    await audio.play();
+  } catch (err) {
+    if (pedido === o.pedido) pararEscucha();
+    avisar(t("oidoError"));
+  }
+}
+
+function pararEscucha() {
+  const o = rev.oido;
+  o.pedido++;
+  o.sonando = false;
+  o.siguiente = null;
+  const audio = $("revAudio");
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  document.querySelectorAll(".rev-palabra.suena").forEach((b) => b.classList.remove("suena"));
+  pintarEscucha();
+}
+
+/** Segundo del archivo que suena ahora. */
+const segundoQueSuena = () => rev.oido.desde + ($("revAudio").currentTime || 0);
+
+/** Vuelve a pedir desde donde suena (al cambiar qué se escucha o qué se pita). */
+function reiniciarEscucha() {
+  if (rev.oido.sonando) empezarEscucha(segundoQueSuena());
+}
+
+function pintarEscucha() {
+  if (!rev.datos) return;
+  const o = rev.oido;
+  $("revPlay").classList.toggle("sonando", o.sonando);
+  $("revPlay").setAttribute("aria-pressed", String(o.sonando));
+  $("revPlayTexto").textContent = o.sonando ? t("parar") : t("escuchar");
+  marcarRadio($("revOido"), o.modo);
+  const total = rev.datos.duracion || 0;
+  const ahora = o.sonando ? segundoQueSuena() : inicioEscucha();
+  $("revOidoTiempo").textContent = total ? `${reloj(ahora)} / ${reloj(total)}` : "";
+}
+
+/** Mientras suena: resalta la palabra que se oye y encadena el trozo siguiente. */
+function alAvanzarAudio() {
+  const o = rev.oido;
+  if (!o.sonando || !rev.datos) return;
+  const s = segundoQueSuena();
+  document.querySelectorAll(".rev-palabra").forEach((b) => {
+    const p = rev.datos.palabras[b.dataset.i];
+    b.classList.toggle("suena", p.desde <= s && s < p.hasta);
+  });
+  pintarEscucha();
+  // el siguiente trozo se pide con antelación para que no haya corte
+  const fin = o.desde + TROZO_OIDO;
+  if (!o.siguiente && fin < (rev.datos.duracion || 0) && $("revAudio").currentTime > TROZO_OIDO - 4) {
+    const pedido = o.pedido;
+    o.siguiente = pedirTrozo(fin).then(
+      (url) => (pedido === o.pedido ? { desde: fin, url } : null),
+      () => null,
+    );
+  }
+}
+
+async function alTerminarTrozo() {
+  const o = rev.oido;
+  if (!o.sonando) return;
+  const sig = o.siguiente && (await o.siguiente);
+  if (!o.sonando) return;
+  if (!sig) {
+    const fin = o.desde + TROZO_OIDO;
+    if (fin < (rev.datos?.duracion || 0) - 0.05) return empezarEscucha(fin);
+    return pararEscucha();
+  }
+  o.desde = sig.desde;
+  o.siguiente = null;
+  const audio = $("revAudio");
+  audio.src = sig.url;
+  audio.play().catch(() => pararEscucha());
 }
 
 /** Resalta la palabra que se dice en el fotograma actual del vídeo. */
@@ -1298,6 +1431,7 @@ function prepararRevision() {
     const b = e.target.closest(".rev-palabra");
     if (!b) return;
     const i = Number(b.dataset.i);
+    rev.ultimaPalabra = i;
     rev.pitar.has(i) ? rev.pitar.delete(i) : rev.pitar.add(i);
     b.classList.toggle("pitada", rev.pitar.has(i));
     b.setAttribute("aria-pressed", String(rev.pitar.has(i)));
@@ -1306,6 +1440,9 @@ function prepararRevision() {
     pintarMarcas();
     pintarTiempo();
     pintarResumenRevision();
+    // lo que suena "como quedará" tiene que reflejar el cambio
+    if (rev.oido.sonando && rev.oido.modo === "queda") reiniciarEscucha();
+    else pintarEscucha();
   });
   $("revSugeridas").addEventListener("click", () => {
     rev.pitar = new Set(rev.datos.palabras.flatMap((p, i) => (p.sugerida ? [i] : [])));
@@ -1313,7 +1450,20 @@ function prepararRevision() {
     pintarMarcas();
     pintarTiempo();
     pintarResumenRevision();
+    if (rev.oido.modo === "queda") reiniciarEscucha();
   });
+  $("revPlay").addEventListener("click", () => {
+    if (rev.oido.sonando) pararEscucha();
+    else empezarEscucha(inicioEscucha());
+  });
+  grupoRadio($("revOido"), (b) => {
+    rev.oido.modo = b.dataset.valor;
+    marcarRadio($("revOido"), rev.oido.modo);
+    b.focus();
+    reiniciarEscucha();
+  });
+  $("revAudio").addEventListener("timeupdate", alAvanzarAudio);
+  $("revAudio").addEventListener("ended", alTerminarTrozo);
   // en las líneas de tiempo de cada cara, pulsar lleva a ese momento
   $("revListaCaras").addEventListener("click", (e) => {
     const linea = e.target.closest(".rev-pista-cara");

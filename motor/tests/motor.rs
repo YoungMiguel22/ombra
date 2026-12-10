@@ -823,3 +823,65 @@ fn el_video_guardado_conserva_los_colores() {
     assert!((amarillo[1] as i32 - 190).abs() < 10, "amarillo {amarillo:?}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// Transcriptor simulado: dice "Laura" entre 1,0 y 1,5 s.
+struct FalsoVoz;
+impl Transcriptor for FalsoVoz {
+    fn transcribir(
+        &self,
+        _audio: &[f32],
+        _idioma: Option<&str>,
+        _avance: &mut dyn FnMut(f32),
+        _control: &Control,
+    ) -> Resultado<(Vec<ombra_motor::Palabra>, Option<String>)> {
+        let p = |t: &str, desde, hasta, sugerida| ombra_motor::Palabra { texto: t.into(), desde, hasta, sugerida };
+        Ok((vec![p("Soy", 0.4, 0.8, false), p("Laura", 1.0, 1.5, true)], Some("es".into())))
+    }
+}
+
+/// Energía de la frecuencia `hz` en un trozo (Goertzel).
+fn energia(x: &[f32], sr: usize, hz: f32) -> f32 {
+    let w = 2.0 * std::f32::consts::PI * hz / sr as f32;
+    let (mut s1, mut s2) = (0f32, 0f32);
+    for v in x {
+        let s = v + 2.0 * w.cos() * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    (s1 * s1 + s2 * s2 - 2.0 * w.cos() * s1 * s2) / x.len() as f32
+}
+
+#[test]
+fn se_puede_escuchar_un_trozo_tal_cual_y_como_quedara() {
+    let d = carpeta("escuchar");
+    let entrada = d.join("nota.wav");
+    ff(&["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=3", entrada.to_str().unwrap()]);
+    let det = Detectores { voz: Some(&FalsoVoz), ..Detectores::default() };
+    let op = Opciones { voz: PresetVoz::Ninguna, ..opciones() };
+    let a = analizar(&entrada, &op, &det, &mut |_| {}, &Control::new()).unwrap();
+    let plan = Plan::default();
+    let leer = |wav: &[u8]| -> (usize, Vec<f32>) {
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(&wav[8..16], b"WAVEfmt ");
+        let sr = u32::from_le_bytes(wav[24..28].try_into().unwrap()) as usize;
+        let x = wav[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32767.0).collect();
+        (sr, x)
+    };
+    // de 0,5 a 2,5 s: "Laura" queda entre 0,5 y 1,0 s del trozo
+    let (sr, original) = leer(&ombra_motor::escuchar(&entrada, &a, &plan, &op, 0.5, 2.0, false).unwrap());
+    assert!((original.len() as f32 / sr as f32 - 2.0).abs() < 0.05, "{} muestras", original.len());
+    let (_, queda) = leer(&ombra_motor::escuchar(&entrada, &a, &plan, &op, 0.5, 2.0, true).unwrap());
+    let trozo = |x: &[f32], a: f32, b: f32| x[(a * sr as f32) as usize..(b * sr as f32) as usize].to_vec();
+    let pitido = trozo(&queda, 0.6, 0.9);
+    assert!(energia(&pitido, sr, 1000.0) > 10.0 * energia(&pitido, sr, 220.0), "no suena el pitido");
+    let fuera = trozo(&queda, 1.3, 1.8);
+    assert!(energia(&fuera, sr, 220.0) > 10.0 * energia(&fuera, sr, 1000.0), "se pitó fuera de la palabra");
+    let antes = trozo(&original, 0.6, 0.9);
+    assert!(energia(&antes, sr, 220.0) > 10.0 * energia(&antes, sr, 1000.0), "el original no debe pitar");
+    // si se deja "Laura" sin tapar, no pita
+    let sin = Plan { pitar: Some(vec![]), ..Plan::default() };
+    let (_, libre) = leer(&ombra_motor::escuchar(&entrada, &a, &sin, &op, 0.5, 2.0, true).unwrap());
+    let t = trozo(&libre, 0.6, 0.9);
+    assert!(energia(&t, sr, 220.0) > 10.0 * energia(&t, sr, 1000.0));
+    let _ = std::fs::remove_dir_all(d);
+}

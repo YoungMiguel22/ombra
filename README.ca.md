@@ -84,6 +84,8 @@ Quan un fitxer està analitzat, s'obre la pantalla de revisió amb tot el que Om
   decideix un sol cop.
 - **El que es diu**, paraula a paraula, amb les suggerides ja marcades. Prem una paraula per
   tapar-la o deixar-la. Als vídeos se subratlla la paraula que es diu a cada moment.
+- **Escolta** abans de desar: reprodueix el so *com quedarà* (amb la veu canviada i els xiulets) o
+  l'*original*. Comença a l'última paraula que hagis premut, i es ressalta la paraula que sona.
 - **Línia de temps** (vídeos): mostra quan surt cada cara i cada text, què es tapa i quan hi ha un
   xiulet. Prem una cara per anar-hi; avança fotograma a fotograma amb ← → (Maj + fletxa = un segon).
 - **Com es tapa** es pot canviar a cada fitxer sense tocar la configuració general.

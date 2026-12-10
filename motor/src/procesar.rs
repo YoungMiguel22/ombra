@@ -173,6 +173,59 @@ fn voz_final(
     Ok(y)
 }
 
+/// Un trozo del audio para escucharlo en la revisión, en WAV (mono, 16 bits):
+/// tal cual o como quedará (con la voz cambiada y los datos personales pitados).
+pub fn escuchar(
+    ruta: &Path,
+    a: &Analisis,
+    plan: &Plan,
+    op: &Opciones,
+    desde: f64,
+    segundos: f64,
+    como_queda: bool,
+) -> Resultado<Vec<u8>> {
+    let desde = desde.max(0.0);
+    let segundos = segundos.clamp(0.1, 60.0);
+    let x = ffmpeg::audio_mono_tramo(ruta, FRECUENCIA_VOZ, Some((desde, segundos)))?;
+    let y = if como_queda {
+        // la misma semilla siempre: al repetir un trozo suena igual
+        let mut y = anonimizar(&x, FRECUENCIA_VOZ, op.voz, 1.0, &mut |_| {});
+        let tramos: Vec<(f64, f64)> = a
+            .tramos_pitido(plan)
+            .into_iter()
+            .map(|(i, f)| ((i - desde).max(0.0), f - desde))
+            .filter(|(_, f)| *f > 0.0)
+            .collect();
+        pitar(&mut y, FRECUENCIA_VOZ, &tramos, op.pitido);
+        y
+    } else {
+        x
+    };
+    Ok(wav(&y, FRECUENCIA_VOZ))
+}
+
+/// WAV PCM de 16 bits, mono.
+pub fn wav(x: &[f32], sr: usize) -> Vec<u8> {
+    let datos = (x.len() * 2) as u32;
+    let mut w = Vec::with_capacity(44 + datos as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + datos).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&(sr as u32).to_le_bytes());
+    w.extend_from_slice(&(sr as u32 * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&datos.to_le_bytes());
+    for v in x {
+        w.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    }
+    w
+}
+
 /// Paso 2: tapa lo que diga el plan, cambia la voz y guarda el resultado.
 pub fn guardar(
     ruta: &Path,

@@ -1048,6 +1048,10 @@ struct DatosRevision {
     quitado: (usize, usize),
     /// decisiones a medias de la última vez que se abrió
     borrador: Option<serde_json::Value>,
+    /// duración en segundos (para escuchar el audio)
+    duracion: f64,
+    /// tiene sonido que escuchar
+    sonido: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -1147,42 +1151,68 @@ struct AvanceSeguimiento {
 async fn datos_revision(app: AppHandle, id: String) -> Result<DatosRevision, String> {
     let (ruta, opciones, a) = en_revision(&app, &id)?;
     let borrador = app.state::<Estado>().revisiones.lock().unwrap().get(&id).and_then(|r| r.borrador.clone());
-    tauri::async_runtime::spawn_blocking(move || DatosRevision {
-        id,
-        tipo: match a.tipo {
-            Tipo::Video => "video",
-            Tipo::Imagen => "imagen",
-            Tipo::Audio => "audio",
-        },
-        nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        ancho: a.w,
-        alto: a.h,
-        fotogramas: a.fotogramas,
-        fps: a.fps,
-        efecto: efecto_texto(opciones.efecto),
-        pitido: if opciones.pitido == Pitido::Silencio { "silencio" } else { "pitido" },
-        idioma_voz: a.idioma_voz.clone(),
-        quitado: a.quitado,
-        borrador,
-        palabras: a
-            .palabras
-            .iter()
-            .map(|p| PalabraUi { texto: p.texto.clone(), desde: p.desde, hasta: p.hasta, sugerida: p.sugerida })
-            .collect(),
-        hallazgos: a
-            .hallazgos
-            .iter()
-            .map(|c| HallazgoUi {
-                id: c.id,
-                clase: if c.clase == Clase::Texto { "texto" } else { "cara" },
-                miniatura: c.miniatura.as_ref().map(jpeg_url),
-                tramos: c.tramos(),
-                primera: c.primera(),
-            })
-            .collect(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = ffmpeg::informacion(&ruta).ok();
+        DatosRevision {
+            duracion: info.as_ref().map(|i| i.duracion).unwrap_or(0.0),
+            sonido: a.tipo != Tipo::Imagen && info.as_ref().is_some_and(|i| i.audio),
+            id,
+            tipo: match a.tipo {
+                Tipo::Video => "video",
+                Tipo::Imagen => "imagen",
+                Tipo::Audio => "audio",
+            },
+            nombre: ruta.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            ancho: a.w,
+            alto: a.h,
+            fotogramas: a.fotogramas,
+            fps: a.fps,
+            efecto: efecto_texto(opciones.efecto),
+            pitido: if opciones.pitido == Pitido::Silencio { "silencio" } else { "pitido" },
+            idioma_voz: a.idioma_voz.clone(),
+            quitado: a.quitado,
+            borrador,
+            palabras: a
+                .palabras
+                .iter()
+                .map(|p| PalabraUi { texto: p.texto.clone(), desde: p.desde, hasta: p.hasta, sugerida: p.sugerida })
+                .collect(),
+            hallazgos: a
+                .hallazgos
+                .iter()
+                .map(|c| HallazgoUi {
+                    id: c.id,
+                    clase: if c.clase == Clase::Texto { "texto" } else { "cara" },
+                    miniatura: c.miniatura.as_ref().map(jpeg_url),
+                    tramos: c.tramos(),
+                    primera: c.primera(),
+                })
+                .collect(),
+        }
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Un trozo del audio en WAV (como enlace data:), tal cual o como quedará.
+#[tauri::command]
+async fn escuchar(
+    app: AppHandle,
+    id: String,
+    desde: f64,
+    segundos: f64,
+    como_queda: bool,
+    plan: PlanUi,
+) -> Result<String, String> {
+    let (ruta, opciones, a) = en_revision(&app, &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let plan = plan.plan_con(&Seguidas::new());
+        ombra_motor::escuchar(&ruta, &a, &plan, &opciones, desde, segundos, como_queda)
+            .map(|wav| format!("data:audio/wav;base64,{}", base64(&wav)))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Un fotograma (o la foto) tal cual y con lo que se tapa según el plan.
@@ -1385,6 +1415,7 @@ fn main() {
             archivos_iniciales,
             cancelar,
             datos_revision,
+            escuchar,
             ver_fotograma,
             guardar_revision,
             borrador_revision,
