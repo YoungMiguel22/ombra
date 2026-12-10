@@ -8,7 +8,8 @@ compilar whisper.cpp; en Windows, el compilador de C++ son las Build Tools de Vi
 usa Rust).
 Para transcribir con la tarjeta gráfica, en Windows hace falta el
 [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) (variable `VULKAN_SDK`; `preparar.ps1` copia de ahí
-`vulkan-1.dll`, que va junto a `Ombra.exe`) y en Linux `libvulkan-dev` y `glslc`. En Mac se usa
+`vulkan-1.dll`, que va junto a `Ombra.exe`) y en Linux `libvulkan-dev` y `glslc` (si tu
+distribución no trae `glslc`, también el Vulkan SDK). En Mac se usa
 Metal, que ya viene con el sistema.
 En Linux, además, las [dependencias de Tauri](https://tauri.app/start/prerequisites/)
 (`libwebkit2gtk-4.1-dev` y compañía).
