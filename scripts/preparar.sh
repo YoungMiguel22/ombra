@@ -65,4 +65,23 @@ if [ ! -s "$DESTINO" ] || [ ! -s "$DESTINO_PROBE" ]; then
   done
   rm -rf "$TMP"
 fi
+
+# Windows: el cargador de Vulkan (vulkan-1.dll, Khronos, Apache 2.0) va junto a
+# Ombra.exe para que arranque aunque el equipo no tenga controlador de tarjeta
+# gráfica (entonces transcribe con el procesador). Sale del Vulkan SDK o del sistema.
+if [ "$EXT" = ".exe" ] && [ ! -s src-tauri/binaries/vulkan-1.dll ]; then
+  SDK="${VULKAN_SDK:-}"
+  if [ -n "$SDK" ] && command -v cygpath >/dev/null; then SDK="$(cygpath -u "$SDK")"; fi
+  DLL=""
+  if [ -n "$SDK" ] && [ -d "$SDK" ]; then
+    DLL="$(find "$SDK" -iname vulkan-1.dll -ipath '*runtime*x64*' | head -n 1)"
+    [ -n "$DLL" ] || DLL="$(find "$SDK" -iname vulkan-1.dll ! -ipath '*x86*' ! -ipath '*32*' | head -n 1)"
+  fi
+  SISTEMA="${SYSTEMROOT:-C:\Windows}\System32\vulkan-1.dll"
+  if command -v cygpath >/dev/null; then SISTEMA="$(cygpath -u "$SISTEMA")"; fi
+  [ -n "$DLL" ] || { [ -f "$SISTEMA" ] && DLL="$SISTEMA"; }
+  [ -n "$DLL" ] || { echo "Falta vulkan-1.dll: instala el Vulkan SDK (https://vulkan.lunarg.com)"; exit 1; }
+  cp "$DLL" src-tauri/binaries/vulkan-1.dll
+  echo "vulkan-1.dll: $DLL"
+fi
 echo "Listo: modelos/, $DESTINO y $DESTINO_PROBE"

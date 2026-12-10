@@ -144,8 +144,19 @@ fn main() {
             }
         }
         if tipo_de(ruta) != Some(Tipo::Imagen) && op.pitido != Pitido::Ninguno && whisper.is_none() {
-            whisper = Some(match buscar_modelo().map(|m| Whisper::cargar(&m)) {
-                Some(Ok(w)) => Some(w),
+            whisper = Some(match buscar_modelo().map(|m| Whisper::cargar(&m, op.gpu)) {
+                Some(Ok(w)) => {
+                    if let Some(tarjeta) = w.tarjeta() {
+                        let texto = tr(
+                            idioma,
+                            "La veu es transcriu amb",
+                            "La voz se transcribe con",
+                            "Speech is transcribed with",
+                        );
+                        eprintln!("{texto}: {tarjeta}");
+                    }
+                    Some(w)
+                }
                 Some(Err(e)) => salir(idioma, &e.mensaje(idioma)),
                 None => {
                     eprintln!(

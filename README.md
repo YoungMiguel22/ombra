@@ -46,7 +46,7 @@
 | Before saving | Review · Save directly |
 | Save to | Next to the original · another folder |
 | Quality *(more options)* | Normal · High · Small file (to send by message or email) |
-| Graphics card *(more options)* | Use it (NVIDIA or AMD; faster videos) · No |
+| Graphics card *(more options)* | Use it (faster speech transcription and video saving) · No |
 | Sensitivity *(more options)* | Low (fewer wrong boxes) · Normal · High (finds more faces) |
 | Transcription *(more options)* | Basic (included) · Accurate (downloaded once, 190 MB; better with names and Catalan) |
 | Spoken language *(more options)* | Detect · Català · Castellano · English |
@@ -213,6 +213,12 @@ English and many more languages), word by word and with the moment each word is 
 look like personal data are marked: names, numbers (phone numbers, ID numbers, house numbers),
 email addresses, and what comes after "my name is" or "street". When saving, those moments are
 covered with a bleep or with silence, after the voice change.
+
+If there is a graphics card, transcription uses it: Vulkan on Windows and Linux (NVIDIA, AMD or
+Intel, integrated ones too) and Metal on Mac. It is several times faster, especially with the
+accurate model. If there is none that works, or it has been turned off in "More options", the
+processor is used and the result is the same. "More options", under "Graphics card", shows which
+one is used for transcription.
 
 ## License
 

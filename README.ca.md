@@ -46,7 +46,7 @@
 | Abans de desar | Revisar · Desar directament |
 | Desa a | Al costat de l'original · una altra carpeta |
 | Qualitat *(més opcions)* | Normal · Alta · Fitxer petit (per enviar per missatge o correu) |
-| Targeta gràfica *(més opcions)* | Fer-la servir (NVIDIA o AMD; vídeos més ràpids) · No |
+| Targeta gràfica *(més opcions)* | Fer-la servir (la veu es transcriu i els vídeos es desen més de pressa) · No |
 | Sensibilitat *(més opcions)* | Baixa (menys requadres equivocats) · Normal · Alta (troba més cares) |
 | Transcripció *(més opcions)* | Bàsica (inclosa) · Precisa (es baixa un cop, 190 MB; entén millor els noms i el català) |
 | Idioma del que es diu *(més opcions)* | Detectar · Català · Castellano · English |
@@ -209,6 +209,12 @@ molts idiomes més), paraula a paraula i amb el moment en què es diu cadascuna.
 semblen dades personals: noms, números (telèfons, DNI, portals), correus i el que ve després de «em
 dic» o «carrer». En desar, aquests moments es tapen amb un xiulet o amb silenci, després de
 canviar la veu.
+
+Si hi ha targeta gràfica, la transcripció la fa servir: Vulkan a Windows i Linux (NVIDIA, AMD o
+Intel, també les integrades) i Metal a Mac. Va unes quantes vegades més de pressa, sobretot amb el
+model precís. Si no n'hi ha cap que serveixi, o s'ha desactivat a «Més opcions», es fa amb el
+processador i el resultat és el mateix. A «Més opcions», sota «Targeta gràfica», es veu amb quina
+es transcriu.
 
 ## Llicència
 

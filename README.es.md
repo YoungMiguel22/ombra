@@ -47,7 +47,7 @@
 | Antes de guardar | Revisar · Guardar directamente |
 | Guardar en | Junto al original · otra carpeta |
 | Calidad *(más opciones)* | Normal · Alta · Archivo pequeño (para enviar por mensaje o correo) |
-| Tarjeta gráfica *(más opciones)* | Usarla (NVIDIA o AMD; vídeos más rápidos) · No |
+| Tarjeta gráfica *(más opciones)* | Usarla (la voz se transcribe y los vídeos se guardan más rápido) · No |
 | Sensibilidad *(más opciones)* | Baja (menos recuadros equivocados) · Normal · Alta (encuentra más caras) |
 | Transcripción *(más opciones)* | Básica (incluida) · Precisa (se descarga una vez, 190 MB; entiende mejor nombres y catalán) |
 | Idioma de lo que se dice *(más opciones)* | Detectar · Català · Castellano · English |
@@ -217,6 +217,12 @@ inglés y muchos idiomas más), palabra a palabra y con el momento en que se dic
 marcan las que parecen datos personales: nombres, números (teléfonos, DNI, portales), correos y lo
 que viene después de «me llamo» o «calle». Al guardar, esos momentos se tapan con un pitido o con
 silencio, después de cambiar la voz.
+
+Si hay tarjeta gráfica, la transcripción la usa: Vulkan en Windows y Linux (NVIDIA, AMD o Intel,
+también las integradas) y Metal en Mac. Va varias veces más rápido, sobre todo con el modelo
+preciso. Si no hay ninguna que sirva, o se ha desactivado en «Más opciones», se hace con el
+procesador y el resultado es el mismo. En «Más opciones», debajo de «Tarjeta gráfica», se ve con
+cuál se transcribe.
 
 ## Licencia
 

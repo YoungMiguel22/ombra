@@ -28,3 +28,11 @@ serde_json = "1"
 kamadak-exif = "0.6"
 # guardar la cola y los análisis entre sesiones
 serde = { version = "1", features = ["derive"] }
+
+# transcripción con la tarjeta gráfica: Metal en Mac, Vulkan en Windows y Linux
+# (si no hay tarjeta que sirva, whisper.cpp sigue con el procesador)
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal", "raw-api"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan", "raw-api"] }

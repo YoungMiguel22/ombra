@@ -421,7 +421,10 @@ fn whisper_transcribe_y_sugiere_datos_personales() {
         eprintln!("sin modelo de Whisper o sin OMBRA_PRUEBA_VOZ: se salta la prueba");
         return;
     };
-    let w = ombra_motor::transcripcion::Whisper::cargar(&modelo).expect("no carga Whisper");
+    // OMBRA_GPU=1: con la tarjeta gráfica, si hay
+    let gpu = std::env::var("OMBRA_GPU").is_ok_and(|v| v == "1");
+    let w = ombra_motor::transcripcion::Whisper::cargar(&modelo, gpu).expect("no carga Whisper");
+    eprintln!("tarjeta: {:?}", w.tarjeta());
     let x = ffmpeg::audio_mono(std::path::Path::new(&voz), ombra_motor::transcripcion::FRECUENCIA_WHISPER).unwrap();
     let t = std::time::Instant::now();
     let forzado = std::env::var("OMBRA_IDIOMA_VOZ").ok();
@@ -431,6 +434,15 @@ fn whisper_transcribe_y_sugiere_datos_personales() {
         eprintln!("{:6.2}-{:6.2} {}{}", p.desde, p.hasta, if p.sugerida { "* " } else { "  " }, p.texto);
     }
     assert!(!palabras.is_empty());
+    // el mismo modelo sirve para varias transcripciones seguidas (cada archivo de la cola)
+    for _ in 0..3 {
+        let (otra, _) = w.transcribir(&x, forzado.as_deref(), &mut |_| {}, &Control::new()).unwrap();
+        assert_eq!(otra.len(), palabras.len());
+    }
+    // y se puede cancelar
+    let cancelado = Control::new();
+    cancelado.cancelar();
+    assert!(matches!(w.transcribir(&x, None, &mut |_| {}, &cancelado), Err(ombra_motor::Error::Cancelado)));
 
     // de principio a fin: analizar, pitar lo sugerido y guardar
     let d = carpeta("whisper");

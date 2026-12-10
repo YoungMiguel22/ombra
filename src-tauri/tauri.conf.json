@@ -66,7 +66,10 @@
     },
     "linux": {
       "deb": {
-        "desktopTemplate": "linux/ombra.desktop"
+        "desktopTemplate": "linux/ombra.desktop",
+        "depends": [
+          "libvulkan1"
+        ]
       }
     }
   },

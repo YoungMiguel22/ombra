@@ -11,6 +11,7 @@ Ombra (licencia MIT) usa o se distribuye junto con estos componentes:
 | [tract](https://github.com/sonos/tract) | Ejecuta los modelos de caras y de texto | MIT / Apache 2.0 |
 | [Whisper](https://github.com/openai/whisper) (modelo «base», en el formato de [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) | Modelo que transcribe la voz para encontrar datos personales (`ombra-whisper.bin`) | MIT |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Ejecutan el modelo de voz | MIT / Unlicense |
+| [Vulkan Loader](https://github.com/KhronosGroup/Vulkan-Loader) (Khronos) | `vulkan-1.dll` en Windows: transcribir con la tarjeta gráfica | Apache 2.0 |
 | [ureq](https://github.com/algesten/ureq) y [sha2](https://github.com/RustCrypto/hashes) | Descargar y comprobar el modelo de voz preciso (opcional: Whisper «small», MIT) | MIT / Apache 2.0 |
 | [image](https://github.com/image-rs/image) | Leer y guardar fotos | MIT / Apache 2.0 |
 | [kamadak-exif](https://github.com/kamadak/exif-rs) | Informe: qué datos ocultos (EXIF) tenía una foto, sin guardarlos | BSD-2-Clause |

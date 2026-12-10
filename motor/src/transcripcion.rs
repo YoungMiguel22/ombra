@@ -82,15 +82,65 @@ pub fn buscar_modelo() -> Option<PathBuf> {
 
 pub struct Whisper {
     ctx: whisper_rs::WhisperContext,
+    tarjeta: Option<String>,
+}
+
+/// Nombre de la tarjeta gráfica que usaría Whisper (Vulkan en Windows y Linux,
+/// Metal en Mac), o `None` si no hay ninguna que sirva y va con el procesador.
+pub fn tarjeta_grafica() -> Option<String> {
+    static TARJETA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TARJETA.get_or_init(buscar_tarjeta).clone()
+}
+
+fn buscar_tarjeta() -> Option<String> {
+    use std::ffi::CStr;
+    use whisper_rs::whisper_rs_sys as sys;
+    whisper_rs::install_logging_hooks();
+    // SAFETY: funciones de consulta de ggml; las cadenas que devuelven son
+    // estáticas del propio ggml y se copian antes de seguir.
+    unsafe {
+        (0..sys::ggml_backend_dev_count()).find_map(|i| {
+            let d = sys::ggml_backend_dev_get(i);
+            // la misma que elige whisper.cpp: la primera tarjeta, aparte o integrada
+            let tipo = if d.is_null() { None } else { Some(sys::ggml_backend_dev_type(d)) };
+            if tipo != Some(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU)
+                && tipo != Some(sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU)
+            {
+                return None;
+            }
+            let texto = |p: *const std::os::raw::c_char| {
+                (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().trim().to_string()).filter(|t| !t.is_empty())
+            };
+            texto(sys::ggml_backend_dev_description(d)).or_else(|| texto(sys::ggml_backend_dev_name(d)))
+        })
+    }
 }
 
 impl Whisper {
-    pub fn cargar(ruta: &Path) -> Resultado<Self> {
+    /// Carga el modelo. Con `gpu`, usa la tarjeta gráfica si hay alguna que
+    /// sirva; si no, o si falla, sigue con el procesador.
+    pub fn cargar(ruta: &Path, gpu: bool) -> Resultado<Self> {
         // sin esto, whisper.cpp escribe mucho en la consola
         whisper_rs::install_logging_hooks();
-        let ctx = whisper_rs::WhisperContext::new_with_params(ruta, whisper_rs::WhisperContextParameters::default())
-            .map_err(|e| Error::Modelo(format!("Whisper: {e}")))?;
-        Ok(Self { ctx })
+        let error = |e: whisper_rs::WhisperError| Error::Modelo(format!("Whisper: {e}"));
+        let crear = |gpu: bool| {
+            let mut p = whisper_rs::WhisperContextParameters::default();
+            p.use_gpu(gpu);
+            whisper_rs::WhisperContext::new_with_params(ruta, p)
+        };
+        let tarjeta = if gpu { tarjeta_grafica() } else { None };
+        let (ctx, tarjeta) = match crear(tarjeta.is_some()) {
+            Ok(ctx) => (ctx, tarjeta),
+            // la tarjeta no ha podido con el modelo (poca memoria, controlador…)
+            Err(_) if tarjeta.is_some() => (crear(false).map_err(error)?, None),
+            Err(e) => return Err(error(e)),
+        };
+        Ok(Self { ctx, tarjeta })
+    }
+
+    /// La tarjeta gráfica con la que transcribe, o `None` si va con el procesador.
+    pub fn tarjeta(&self) -> Option<&str> {
+        self.tarjeta.as_deref()
     }
 }
 
@@ -125,8 +175,17 @@ impl Transcriptor for Whisper {
         let progreso = Arc::new(AtomicI32::new(0));
         let p2 = progreso.clone();
         p.set_progress_callback_safe(move |pct: i32| p2.store(pct, Ordering::Relaxed));
-        let c2 = control.clone();
-        p.set_abort_callback_safe(move || c2.esta_cancelado());
+        // (no se usa set_abort_callback_safe: en whisper-rs 0.16 lee el dato con
+        // el tipo equivocado y a veces cancela solo la transcripción)
+        unsafe extern "C" fn cancelado(dato: *mut std::ffi::c_void) -> bool {
+            // SAFETY: `dato` es el `Control` de esta llamada, que vive más que `full`
+            unsafe { (*(dato as *const Control)).esta_cancelado() }
+        }
+        // SAFETY: `control` sigue vivo hasta que acaba `full` (dentro del `scope` de abajo)
+        unsafe {
+            p.set_abort_callback(Some(cancelado));
+            p.set_abort_callback_user_data(control as *const Control as *mut std::ffi::c_void);
+        }
 
         // whisper trabaja en otro hilo; este avisa del avance mientras tanto
         let resultado = std::thread::scope(|s| {

@@ -6,6 +6,10 @@ Necesitas [Rust](https://rustup.rs), la CLI de Tauri (`cargo install tauri-cli -
 [CMake](https://cmake.org), un compilador de C++ y [LLVM/Clang](https://releases.llvm.org) (para
 compilar whisper.cpp; en Windows, el compilador de C++ son las Build Tools de Visual Studio que ya
 usa Rust).
+Para transcribir con la tarjeta gráfica, en Windows hace falta el
+[Vulkan SDK](https://vulkan.lunarg.com/sdk/home) (variable `VULKAN_SDK`; `preparar.ps1` copia de ahí
+`vulkan-1.dll`, que va junto a `Ombra.exe`) y en Linux `libvulkan-dev` y `glslc`. En Mac se usa
+Metal, que ya viene con el sistema.
 En Linux, además, las [dependencias de Tauri](https://tauri.app/start/prerequisites/)
 (`libwebkit2gtk-4.1-dev` y compañía).
 
@@ -16,6 +20,7 @@ powershell -ExecutionPolicy Bypass -File scripts\preparar.ps1   # Windows
 
 # 2. Probar y ejecutar
 cargo test -p ombra-motor --release   # pruebas del motor
+# (con OMBRA_PRUEBA_VOZ=voz.wav también la de Whisper; OMBRA_GPU=1 la hace con la tarjeta)
 cargo tauri dev                           # abre la aplicación
 cargo tauri build                         # crea el instalador del sistema en el que estés
 ```

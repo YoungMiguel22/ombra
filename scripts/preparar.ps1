@@ -43,4 +43,22 @@ if (-not (Test-Path $destino) -or -not (Test-Path $destinoProbe)) {
   }
   Remove-Item $tmp -Recurse -Force
 }
+
+# El cargador de Vulkan (vulkan-1.dll, Khronos, Apache 2.0) va junto a Ombra.exe
+# para que arranque aunque el equipo no tenga controlador de tarjeta gráfica
+# (entonces transcribe con el procesador). Sale del Vulkan SDK o del sistema.
+$vulkan = "src-tauri\binaries\vulkan-1.dll"
+if (-not (Test-Path $vulkan)) {
+  $dll = $null
+  if ($env:VULKAN_SDK -and (Test-Path $env:VULKAN_SDK)) {
+    $dll = Get-ChildItem $env:VULKAN_SDK -Recurse -Filter "vulkan-1.dll" |
+      Where-Object { $_.FullName -match "runtime.*x64" } | Select-Object -First 1
+  }
+  if (-not $dll) {
+    $sistema = Join-Path $env:SystemRoot "System32\vulkan-1.dll"
+    if (Test-Path $sistema) { $dll = Get-Item $sistema }
+  }
+  if (-not $dll) { throw "Falta vulkan-1.dll: instala el Vulkan SDK (https://vulkan.lunarg.com)" }
+  Copy-Item $dll.FullName $vulkan
+}
 Write-Host "Listo: modelos\, $destino y $destinoProbe"

@@ -25,6 +25,7 @@ const api = {
   abrirDescargas: () => invoke("abrir_descargas"),
   alActualizar: (cb) => tauri.event.listen("actualizacion", (e) => cb(e.payload)),
   modeloPreciso: () => invoke("modelo_preciso"),
+  tarjetaGrafica: () => invoke("tarjeta_grafica"),
   descargarModeloPreciso: () => invoke("descargar_modelo_preciso"),
   cancelarDescarga: () => invoke("cancelar_descarga"),
   alDescargar: (cb) => tauri.event.listen("descarga", (e) => cb(e.payload)),
@@ -104,6 +105,7 @@ function prepararSegmentos() {
       aplicarAspecto();
       b.focus();
       if (clave === "modeloVoz") comprobarModelo(true);
+      if (clave === "gpu") pintarGpu();
     });
   });
 }
@@ -399,6 +401,23 @@ async function descargarModelo() {
     if (!String(err).includes("cancelado")) avisar(`${t("descargaFallida")} ${err}`);
   }
   pintarModelo();
+}
+
+// ------------------------------------------------------------------ tarjeta gráfica
+/** undefined: sin mirar; null: no hay ninguna que sirva; texto: su nombre. */
+let tarjeta;
+
+/** Qué se ve debajo del ajuste "Tarjeta gráfica": con cuál se transcribe la voz. */
+async function pintarGpu() {
+  const caja = $("estadoGpu");
+  if (!ajustes?.gpu) {
+    caja.hidden = true;
+    return;
+  }
+  if (tarjeta === undefined) tarjeta = await api.tarjetaGrafica().catch(() => null);
+  if (!ajustes.gpu) return;
+  caja.textContent = tarjeta ? t("gpuVoz", { tarjeta }) : t("gpuVozNo");
+  caja.hidden = false;
 }
 
 // ------------------------------------------------------------------ aspecto y accesibilidad
@@ -728,6 +747,7 @@ function cambiarIdioma(codigo) {
   for (const e of items.values()) pintarItem(e);
   pintarResumen();
   pintarModelo();
+  pintarGpu();
   pintarActualizacion();
   if (rev.datos) pintarRevisionCompleta();
 }
@@ -1721,6 +1741,7 @@ async function iniciar() {
     if (modelo.estado === "descargando") pintarModelo();
   });
   comprobarModelo();
+  pintarGpu();
   prepararActualizaciones();
   // "Más opciones" se queda abierto o cerrado como se dejó
   const mas = document.querySelector(".mas-ajustes");

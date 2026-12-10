@@ -451,6 +451,12 @@ fn modelo_preciso(app: AppHandle) -> bool {
     preciso_listo(&ruta_preciso(&app))
 }
 
+/// La tarjeta gráfica con la que se transcribiría la voz (o nada: el procesador).
+#[tauri::command]
+async fn tarjeta_grafica() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(ombra_motor::transcripcion::tarjeta_grafica).await.ok().flatten()
+}
+
 /// Descarga el modelo de voz preciso (evento "descarga" con el avance).
 #[tauri::command]
 async fn descargar_modelo_preciso(app: AppHandle) -> Result<(), String> {
@@ -552,14 +558,17 @@ fn abrir_descargas(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// (modelo de voz, con tarjeta gráfica)
+type ClaveWhisper = (Option<PathBuf>, bool);
+
 /// Los modelos se cargan la primera vez que hacen falta y se reutilizan.
 #[derive(Default)]
 struct Modelos {
     /// (confianza con la que se creó, detector)
     caras: Option<(f32, Box<dyn Detector>)>,
     texto: Option<Box<dyn Detector>>,
-    /// (modelo cargado, Whisper); `None` dentro = se buscó y no está
-    whisper: Option<(Option<PathBuf>, Option<Whisper>)>,
+    /// (qué se cargó, Whisper); `None` dentro = se buscó y no está
+    whisper: Option<(ClaveWhisper, Option<Whisper>)>,
 }
 
 impl Modelos {
@@ -577,12 +586,13 @@ impl Modelos {
             // el preciso si se ha elegido y está descargado; si no, el que viene con Ombra
             let preciso = app.state::<Estado>().ajustes.lock().unwrap().modelo_voz == "preciso";
             let ruta = Some(ruta_preciso(app)).filter(|r| preciso && preciso_listo(r)).or_else(|| modelo_whisper(app));
-            if self.whisper.as_ref().is_none_or(|(cargado, _)| *cargado != ruta) {
-                let w = match &ruta {
-                    Some(m) => Some(Whisper::cargar(m)?),
+            let clave = (ruta, op.gpu);
+            if self.whisper.as_ref().is_none_or(|(cargado, _)| *cargado != clave) {
+                let w = match &clave.0 {
+                    Some(m) => Some(Whisper::cargar(m, op.gpu)?),
                     None => None,
                 };
-                self.whisper = Some((ruta, w));
+                self.whisper = Some((clave, w));
             }
         }
         Ok(Detectores {
@@ -1456,6 +1466,7 @@ fn main() {
             borrador_revision,
             seguir_zona,
             modelo_preciso,
+            tarjeta_grafica,
             descargar_modelo_preciso,
             cancelar_descarga,
             buscar_actualizacion,
