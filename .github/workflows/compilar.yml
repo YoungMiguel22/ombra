@@ -1,8 +1,9 @@
 name: Compilar
 
-# - En cada push y pull request: prueba y compila en Windows y Linux.
+# - En cada push y pull request: prueba y compila en Windows, Linux y Mac
+#   (Apple Silicon e Intel).
 # - Al subir una etiqueta vX.Y.Z (git tag v1.0.0 && git push --tags) además
-#   publica una "Release" con los 5 archivos descargables.
+#   publica una "Release" con los archivos descargables.
 on:
   push:
     branches: [main]
@@ -25,6 +26,10 @@ jobs:
             triple: x86_64-unknown-linux-gnu
           - os: macos-latest # Apple Silicon (M1 y posteriores)
             triple: aarch64-apple-darwin
+            mac: Mac-AppleSilicon
+          - os: macos-15-intel # Mac con procesador Intel
+            triple: x86_64-apple-darwin
+            mac: Mac-Intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -141,12 +146,12 @@ jobs:
             cp modelos/ggml-base-q8_0.bin portable/Ombra/ombra-whisper.bin
             (cd portable && 7z a -tzip "../descargas/Ombra-$VERSION-Windows-Portable.zip" Ombra >/dev/null)
           elif [ "${{ runner.os }}" = "macOS" ]; then
-            cp target/release/bundle/dmg/*.dmg "descargas/Ombra-$VERSION-Mac.dmg"
+            cp target/release/bundle/dmg/*.dmg "descargas/Ombra-$VERSION-${{ matrix.mac }}.dmg"
             # paquete para la actualización automática (solo si se firmó)
             PAQ="$(ls target/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1)"
             if [ -n "$PAQ" ] && [ -f "$PAQ.sig" ]; then
-              cp "$PAQ" "descargas/Ombra-$VERSION-Mac.app.tar.gz"
-              firma "$PAQ" "Ombra-$VERSION-Mac.app.tar.gz"
+              cp "$PAQ" "descargas/Ombra-$VERSION-${{ matrix.mac }}.app.tar.gz"
+              firma "$PAQ" "Ombra-$VERSION-${{ matrix.mac }}.app.tar.gz"
             fi
           else
             cp target/release/bundle/appimage/*.AppImage "descargas/Ombra-$VERSION-Linux-Portable.AppImage"

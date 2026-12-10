@@ -144,7 +144,8 @@ On the **[Releases](../../releases)** page:
 |---|---|---|
 | **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
-| **Mac** (Apple Silicon) | `Ombra-x.y.z-Mac.dmg` | — |
+| **Mac** (Apple Silicon: M1 and later) | `Ombra-x.y.z-Mac-AppleSilicon.dmg` | — |
+| **Mac** (Intel) | `Ombra-x.y.z-Mac-Intel.dmg` | — |
 
 - **Windows portable**: unzip it anywhere (a USB stick works too) and open `Ombra.exe`.
   Settings are stored in `Ombra-datos`, next to it: it leaves no trace on the computer. Keep

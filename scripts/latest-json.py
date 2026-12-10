@@ -15,7 +15,8 @@ firmas, repo, etiqueta, salida = pathlib.Path(sys.argv[1]), sys.argv[2], sys.arg
 PLATAFORMAS = {
     "-Windows-Instalador.exe": "windows-x86_64",
     "-Linux-Portable.AppImage": "linux-x86_64",
-    "-Mac.app.tar.gz": "darwin-aarch64",
+    "-Mac-AppleSilicon.app.tar.gz": "darwin-aarch64",
+    "-Mac-Intel.app.tar.gz": "darwin-x86_64",
 }
 
 plataformas = {}

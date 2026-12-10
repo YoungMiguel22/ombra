@@ -72,7 +72,7 @@ scripts/ffmpeg-minimo.sh compila el ffmpeg recortado que usan los instaladores
 ## Publicar una versión
 
 Las compilaciones las hace GitHub Actions (`.github/workflows/compilar.yml`) en Windows, Linux y Mac
-(Apple Silicon). ffmpeg se compila recortado con `scripts/ffmpeg-minimo.sh` y queda en caché.
+(Apple Silicon e Intel). ffmpeg se compila recortado con `scripts/ffmpeg-minimo.sh` y queda en caché.
 
 1. Cambia la versión en `Cargo.toml` (`[workspace.package]`) y en `src-tauri/tauri.conf.json`.
 2. `git commit -am "Versión X.Y.Z"` y `git push`.
@@ -80,7 +80,7 @@ Las compilaciones las hace GitHub Actions (`.github/workflows/compilar.yml`) en 
    web de GitHub con esa etiqueta).
 
 En unos 40 minutos aparecen en **Releases** los archivos descargables: instalador y portable de
-Windows, `.deb` y AppImage de Linux, `.dmg` de Mac y, si las actualizaciones van firmadas,
+Windows, `.deb` y AppImage de Linux, `.dmg` de Mac (Apple Silicon e Intel) y, si las actualizaciones van firmadas,
 `latest.json`.
 
 ## Actualizaciones automáticas

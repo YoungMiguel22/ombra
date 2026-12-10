@@ -142,7 +142,8 @@ A **[Releases](../../releases)**:
 |---|---|---|
 | **Windows 10/11** | `Ombra-x.y.z-Windows-Instalador.exe` | `Ombra-x.y.z-Windows-Portable.zip` |
 | **Linux** (x64) | `Ombra-x.y.z-Linux-Instalador.deb` | `Ombra-x.y.z-Linux-Portable.AppImage` |
-| **Mac** (Apple Silicon) | `Ombra-x.y.z-Mac.dmg` | — |
+| **Mac** (Apple Silicon: M1 i posteriors) | `Ombra-x.y.z-Mac-AppleSilicon.dmg` | — |
+| **Mac** (Intel) | `Ombra-x.y.z-Mac-Intel.dmg` | — |
 
 - **Windows portable**: descomprimeix el `.zip` on vulguis (també en un USB) i obre
   `Ombra.exe`. La configuració es desa a `Ombra-datos`, al costat: no deixa rastre a l'ordinador.
