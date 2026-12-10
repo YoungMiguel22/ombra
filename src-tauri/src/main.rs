@@ -329,6 +329,8 @@ struct EventoProgreso {
     codificador: Option<String>,
     salida: Option<String>,
     mensaje: Option<String>,
+    /// qué datos ocultos tenía, si el resultado aún tiene alguno y qué se tapó
+    informe: Option<ombra_motor::informe::Informe>,
 }
 
 #[derive(Clone, Serialize)]
@@ -353,6 +355,7 @@ fn emitir(app: &AppHandle, id: &str, p: &Progreso) {
             codificador: p.codificador.clone(),
             salida: p.salida.as_ref().map(|s| s.to_string_lossy().into_owned()),
             mensaje: p.mensaje.clone(),
+            informe: p.informe.clone(),
         },
     );
 }
@@ -820,6 +823,37 @@ async fn elegir_carpeta_entrada(app: AppHandle, estado: State<'_, Estado>) -> Re
     let elegida = app.dialog().file().set_title(titulo).blocking_pick_folder();
     let rutas: Vec<PathBuf> = elegida.and_then(|f| f.into_path().ok()).into_iter().collect();
     Ok(anadir_rutas(&app, &estado, rutas))
+}
+
+/// Guarda el informe de un archivo como texto, donde elija quien lo usa
+/// (por defecto junto al archivo guardado). Devuelve dónde, o nada si se cancela.
+#[tauri::command]
+async fn guardar_informe(
+    app: AppHandle,
+    estado: State<'_, Estado>,
+    texto: String,
+    salida: String,
+) -> Result<Option<String>, String> {
+    let i = idioma_actual(&estado);
+    let salida = PathBuf::from(salida);
+    let base = salida.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "ombra".into());
+    let sufijo = tr(&i, "informe", "informe", "report");
+    let mut dialogo = app
+        .dialog()
+        .file()
+        .set_title(tr(&i, "Desa l'informe", "Guardar el informe", "Save the report"))
+        .set_file_name(format!("{base}_{sufijo}.txt"))
+        .add_filter(tr(&i, "Text", "Texto", "Text"), &["txt"]);
+    if let Some(dir) = salida.parent().filter(|d| d.is_dir()) {
+        dialogo = dialogo.set_directory(dir);
+    }
+    let Some(destino) = dialogo.blocking_save_file().and_then(|f| f.into_path().ok()) else {
+        return Ok(None);
+    };
+    // saltos de línea de Windows para que lo abra bien el Bloc de notas
+    let texto = if cfg!(windows) { texto.replace('\n', "\r\n") } else { texto };
+    std::fs::write(&destino, texto).map_err(|e| e.to_string())?;
+    Ok(Some(destino.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -1416,6 +1450,7 @@ fn main() {
             cancelar,
             datos_revision,
             escuchar,
+            guardar_informe,
             ver_fotograma,
             guardar_revision,
             borrador_revision,

@@ -96,6 +96,18 @@ fitxers esperant, s'obre el següent. Si a la configuració tries **Desar direct
 el que es trobi i totes les paraules suggerides sense preguntar: útil per a lots grans. Amb
 diversos fitxers esperant, *Desa'ls tots* a la llista els desa d'un cop.
 
+## Informe
+
+Quan un fitxer està acabat, **Informe** mostra què se li ha fet:
+
+- **Dades ocultes que tenia l'original**: ubicació (GPS), model del mòbil o la càmera, data, autor,
+  números de sèrie, una còpia petita de la foto sense tapar dins del fitxer…
+- **Comprovació**: Ombra torna a llegir el fitxer desat i confirma que ja no en queda cap.
+- **Què s'ha tapat**: cares, textos, zones, paraules amb xiulet, veu canviada i pistes tretes.
+
+L'informe només diu quin tipus de dades hi havia, mai el seu contingut. Es pot copiar o desar com a
+fitxer de text, per exemple per deixar constància de la feina.
+
 ## Accessibilitat
 
 El botó d'accessibilitat de dalt a la dreta (o <kbd>F1</kbd>) obre:

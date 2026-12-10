@@ -195,6 +195,8 @@ pub struct Progreso {
     pub codificador: Option<String>,
     pub salida: Option<PathBuf>,
     pub mensaje: Option<String>,
+    /// qué se ha hecho con el archivo (al terminar)
+    pub informe: Option<crate::informe::Informe>,
 }
 
 impl Progreso {
@@ -208,6 +210,7 @@ impl Progreso {
             codificador: None,
             salida: None,
             mensaje: None,
+            informe: None,
         }
     }
     pub fn con_caras(mut self, n: usize) -> Self {

@@ -101,6 +101,18 @@ más archivos esperando, se abre el siguiente. Si en los ajustes eliges **Guarda
 se tapa todo lo encontrado y todas las palabras sugeridas sin preguntar: útil para lotes grandes.
 Con varios archivos esperando, *Guardar todos* en la lista los guarda de una vez.
 
+## Informe
+
+Cuando un archivo está terminado, **Informe** muestra qué se le ha hecho:
+
+- **Datos ocultos que tenía el original**: ubicación (GPS), modelo del móvil o la cámara, fecha,
+  autor, números de serie, una copia pequeña de la foto sin tapar dentro del archivo…
+- **Comprobación**: Ombra vuelve a leer el archivo guardado y confirma que ya no queda ninguno.
+- **Qué se ha tapado**: caras, textos, zonas, palabras con pitido, voz cambiada y pistas quitadas.
+
+El informe solo dice qué tipo de datos había, nunca su contenido. Se puede copiar o guardar como
+archivo de texto, por ejemplo para dejar constancia del trabajo.
+
 ## Accesibilidad
 
 El botón de accesibilidad de arriba a la derecha (o <kbd>F1</kbd>) abre:

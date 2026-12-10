@@ -235,21 +235,37 @@ pub fn guardar(
     emitir: &mut dyn FnMut(Progreso),
     control: &Control,
 ) -> Resultado<PathBuf> {
-    let mut av = Avisador::new(emitir);
     let mut op = op.clone();
     if let Some(e) = plan.efecto {
         op.efecto = e;
     }
     control.comprobar()?;
-    match analisis.tipo {
-        Tipo::Imagen => crate::foto::guardar_foto(ruta, analisis, plan, &op, &mut av, control),
-        Tipo::Video => guardar_video(ruta, analisis, plan, &op, &mut av, control),
-        Tipo::Audio => {
-            // un vídeo sin imagen se guarda como audio
-            let ext = (tipo_de(ruta) == Some(Tipo::Video)).then_some("m4a");
-            guardar_audio(ruta, analisis, plan, &op, &mut av, control, ext)
-        }
-    }
+    // el aviso de "listo" se retiene para añadirle el informe
+    let mut fin: Option<Progreso> = None;
+    let salida = {
+        let mut retener = |p: Progreso| {
+            if p.fase == Fase::Listo {
+                fin = Some(p);
+            } else {
+                emitir(p);
+            }
+        };
+        let mut av = Avisador::new(&mut retener);
+        match analisis.tipo {
+            Tipo::Imagen => crate::foto::guardar_foto(ruta, analisis, plan, &op, &mut av, control),
+            Tipo::Video => guardar_video(ruta, analisis, plan, &op, &mut av, control),
+            Tipo::Audio => {
+                // un vídeo sin imagen se guarda como audio
+                let ext = (tipo_de(ruta) == Some(Tipo::Video)).then_some("m4a");
+                guardar_audio(ruta, analisis, plan, &op, &mut av, control, ext)
+            }
+        }?
+    };
+    let mut fin = fin.unwrap_or_else(|| Progreso::nuevo(Fase::Listo, 1.0));
+    fin.salida = Some(salida.clone());
+    fin.informe = Some(crate::informe::Informe::crear(ruta, &salida, analisis, plan, &op));
+    emitir(fin);
+    Ok(salida)
 }
 
 // ---------------------------------------------------------------------------

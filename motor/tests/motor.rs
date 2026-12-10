@@ -992,3 +992,126 @@ fn videos_girados_del_movil_salen_derechos() {
     }
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn categorias_de_las_etiquetas_de_los_moviles() {
+    use ombra_motor::informe::{dato_de_clave, Dato};
+    let casos = [
+        // iPhone (MOV)
+        ("com.apple.quicktime.location.ISO6709", "+40.4168-003.7038+650.000/", Some(Dato::Ubicacion)),
+        ("com.apple.quicktime.location.accuracy.horizontal", "4.7", Some(Dato::Ubicacion)),
+        ("com.apple.quicktime.make", "Apple", Some(Dato::Dispositivo)),
+        ("com.apple.quicktime.model", "iPhone", Some(Dato::Dispositivo)),
+        ("com.apple.quicktime.software", "17.0", Some(Dato::Software)),
+        ("com.apple.quicktime.creationdate", "2024-05-01T10:00:00+0200", Some(Dato::Fecha)),
+        ("com.apple.quicktime.content.identifier", "ABCD-1234", Some(Dato::Identificador)),
+        ("com.apple.quicktime.full-frame-rate-playback-intent", "1", None),
+        // Android (MP4)
+        ("location", "+40.4168-003.7038/", Some(Dato::Ubicacion)),
+        ("location-eng", "+40.4168-003.7038/", Some(Dato::Ubicacion)),
+        ("com.android.version", "14", Some(Dato::Software)),
+        ("com.android.capture.fps", "30.000000", None),
+        ("creation_time", "2024-05-01T08:00:00.000000Z", Some(Dato::Fecha)),
+        // lo que escribe el contenedor o el propio ffmpeg
+        ("major_brand", "isom", None),
+        ("handler_name", "VideoHandle", None),
+        ("vendor_id", "[0][0][0][0]", None),
+        ("encoder", "Lavf61.7.100", None),
+        ("encoder", "Lavc61.19.100 libx264", None),
+        ("language", "und", None),
+        // audios
+        ("artist", "Ana", Some(Dato::Autor)),
+        ("title", "Entrevista", Some(Dato::Comentario)),
+        ("comment", "x", Some(Dato::Comentario)),
+        ("date", "2024", Some(Dato::Fecha)),
+        ("encoder", "Grabadora 2.1", Some(Dato::Software)),
+        ("comment", "", None),
+    ];
+    for (k, v, esperado) in casos {
+        assert_eq!(dato_de_clave(k, v), esperado, "{k} = {v}");
+    }
+}
+
+/// Guarda sin revisar y devuelve el informe del aviso de "listo".
+fn informe_de(entrada: &std::path::Path, op: &Opciones, det: &Detectores) -> ombra_motor::informe::Informe {
+    let a = analizar(entrada, op, det, &mut |_| {}, &Control::new()).unwrap();
+    let mut informe = None;
+    guardar(entrada, &a, &Plan::default(), op, &mut |p| informe = p.informe.or(informe.take()), &Control::new())
+        .unwrap();
+    informe.expect("sin informe al terminar")
+}
+
+#[test]
+fn el_informe_dice_que_datos_ocultos_tenia_la_foto_y_que_ya_no_estan() {
+    use ombra_motor::informe::{datos_ocultos, Dato::*};
+    let d = carpeta("informe-foto");
+    let op = Opciones { texto: false, ..opciones() };
+    let datos = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/datos/");
+    for (nombre, esperado) in [
+        ("con-datos.jpg", vec![Ubicacion, Dispositivo, Fecha, Autor, Software, Identificador, Otros]),
+        ("con-datos.png", vec![Autor, Comentario]),
+        // una copia pequeña de la foto sin tapar, dentro del EXIF
+        ("con-miniatura.jpg", vec![Miniatura]),
+        ("matricula.png", vec![]),
+    ] {
+        let entrada = d.join(nombre);
+        std::fs::copy(format!("{datos}{nombre}"), &entrada).unwrap();
+        assert_eq!(datos_ocultos(&entrada), esperado, "{nombre}");
+        let inf = informe_de(&entrada, &op, &Detectores::caras(&Falso));
+        assert_eq!(inf.datos, esperado, "{nombre}");
+        assert!(inf.quedan.is_empty(), "{nombre}: el resultado aún tiene {:?}", inf.quedan);
+        assert_eq!(inf.caras, (1, 1));
+        assert!(!inf.voz, "una foto no tiene voz");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn el_informe_de_un_video_y_un_audio_del_movil() {
+    use ombra_motor::informe::Dato::*;
+    let d = carpeta("informe-video");
+    let video = d.join("VID_20240501.mp4");
+    let etiquetas = [
+        "location=+40.4168-003.7038/",
+        "com.android.version=14",
+        "creation_time=2024-05-01T08:00:00Z",
+        "make=Fabricante Falso",
+        "comment=prueba",
+    ];
+    let mut args = vec!["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1"];
+    args.extend(["-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:v", "libx264", "-c:a", "aac"]);
+    for e in &etiquetas {
+        args.extend(["-metadata", e]);
+    }
+    args.extend(["-movflags", "use_metadata_tags", video.to_str().unwrap()]);
+    ff(&args);
+    let op = Opciones { texto: false, ..opciones() };
+    let inf = informe_de(&video, &op, &Detectores::caras(&Falso));
+    assert_eq!(inf.datos, [Ubicacion, Dispositivo, Fecha, Software, Comentario]);
+    assert!(inf.quedan.is_empty(), "el vídeo guardado aún tiene {:?}", inf.quedan);
+    assert!(inf.caras.1 >= 1 && inf.caras.0 == inf.caras.1);
+    assert!(inf.voz, "se cambió la voz");
+
+    let audio = d.join("nota.mp3");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=220:duration=1",
+        "-metadata",
+        "artist=Ana Ejemplo",
+        "-metadata",
+        "title=Entrevista",
+        "-metadata",
+        "date=2024",
+        audio.to_str().unwrap(),
+    ]);
+    let inf = informe_de(&audio, &opciones(), &Detectores::default());
+    assert_eq!(inf.datos, [Fecha, Autor, Comentario]);
+    assert!(inf.quedan.is_empty(), "el audio guardado aún tiene {:?}", inf.quedan);
+    assert_eq!(inf.caras, (0, 0));
+    let _ = std::fs::remove_dir_all(d);
+}

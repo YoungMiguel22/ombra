@@ -13,6 +13,7 @@ Ombra (licencia MIT) usa o se distribuye junto con estos componentes:
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y [whisper-rs](https://codeberg.org/tazz4843/whisper-rs) | Ejecutan el modelo de voz | MIT / Unlicense |
 | [ureq](https://github.com/algesten/ureq) y [sha2](https://github.com/RustCrypto/hashes) | Descargar y comprobar el modelo de voz preciso (opcional: Whisper «small», MIT) | MIT / Apache 2.0 |
 | [image](https://github.com/image-rs/image) | Leer y guardar fotos | MIT / Apache 2.0 |
+| [kamadak-exif](https://github.com/kamadak/exif-rs) | Informe: qué datos ocultos (EXIF) tenía una foto, sin guardarlos | BSD-2-Clause |
 | [Tauri](https://tauri.app) | Ventana de la aplicación | MIT / Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org/) (compilación propia y recortada: `scripts/ffmpeg-minimo.sh`) | Leer y guardar vídeo y audio (`ombra-ffmpeg`, `ombra-ffprobe`) | GPL v3 |
 | [x264](https://www.videolan.org/developers/x264.html), [LAME](https://lame.sourceforge.io/), [Opus](https://opus-codec.org/), [dav1d](https://code.videolan.org/videolan/dav1d) | Compilados dentro de FFmpeg: H.264, MP3, Opus y AV1/AVIF | GPL v2 / LGPL / BSD / BSD |

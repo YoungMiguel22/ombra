@@ -399,6 +399,24 @@
       </div>
     </div>
 
+    <!-- Informe de un archivo terminado -->
+    <div id="dlgInforme" class="dialogo" role="dialog" aria-modal="true" aria-labelledby="tituloInf" hidden>
+      <div class="dialogo-caja">
+        <header class="dialogo-cab">
+          <h2 id="tituloInf"></h2>
+          <button id="infCerrar" class="btn pequeno fantasma rev-cerrar" type="button" data-i18n-aria="cerrar" data-i18n-title="cerrar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div id="infCuerpo" class="dialogo-cuerpo informe"></div>
+        <footer class="dialogo-pie">
+          <span id="infEstado" class="informe-estado" role="status"></span>
+          <button id="infCopiar" class="btn pequeno" type="button" data-i18n="copiar"></button>
+          <button id="infGuardar" class="btn pequeno primario" type="button" data-i18n="guardarInforme"></button>
+        </footer>
+      </div>
+    </div>
+
     <!-- lo que se anuncia a los lectores de pantalla (terminado, errores...) -->
     <div id="anuncios" class="visualmente-oculto" aria-live="polite" aria-atomic="true"></div>
 

@@ -166,6 +166,12 @@ pub fn informacion(ruta: &Path) -> Resultado<InfoMedio> {
 }
 
 fn informacion_ffprobe(ruta: &Path) -> Option<InfoMedio> {
+    let info = analizar_ffprobe(&ffprobe_json(ruta)?)?;
+    (info.video.is_some() || info.audio).then_some(info)
+}
+
+/// Lo que dice ffprobe del archivo (formato, pistas y capítulos), en JSON.
+pub fn ffprobe_json(ruta: &Path) -> Option<String> {
     #[allow(unused_mut)]
     let mut c = Command::new(ruta_ffprobe());
     #[cfg(windows)]
@@ -174,17 +180,13 @@ fn informacion_ffprobe(ruta: &Path) -> Option<InfoMedio> {
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let out = c
-        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters"])
         .arg(ruta)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let info = analizar_ffprobe(&String::from_utf8_lossy(&out.stdout))?;
-    (info.video.is_some() || info.audio).then_some(info)
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Interpreta el JSON de `ffprobe -show_format -show_streams` (separado para poder probarlo).

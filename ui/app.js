@@ -33,6 +33,7 @@ const api = {
   mostrar: (ruta) => invoke("mostrar", { ruta }),
   abrir: (ruta) => invoke("abrir", { ruta }),
   version: () => invoke("version"),
+  guardarInforme: (texto, salida) => invoke("guardar_informe", { texto, salida }),
   miniatura: (ruta) => invoke("miniatura", { ruta }),
   zoom: (factor) => tauri.webview.getCurrentWebview().setZoom(factor),
   alProgreso: (cb) => tauri.event.listen("progreso", (e) => cb(e.payload)),
@@ -138,11 +139,15 @@ function textoFase(e) {
       const partes = [];
       if (e.datos.tipo !== "audio")
         partes.push(e.caras ? `${e.caras} ${e.caras === 1 ? t("caraTapada") : t("carasTapadas")}` : t("sinCaras"));
-      if (e.datos.tipo !== "imagen" && e.voz !== "ninguna") partes.push(t("vozCambiada"));
+      // con el informe se sabe de verdad si había voz que cambiar (un vídeo puede no tener sonido)
+      const voz = e.informe ? e.informe.voz : e.datos.tipo !== "imagen" && e.voz !== "ninguna";
+      if (voz) partes.push(t("vozCambiada"));
       if (e.palabras) partes.push(e.palabras === 1 ? t("palabraPitada") : t("palabrasPitadas", { n: e.palabras }));
       if (e.codificador && !["libx264", "gif"].includes(e.codificador)) partes.push(t("conGpu"));
       const quitado = listaQuitado(e.quitado);
       if (quitado) partes.push(t("quitados", { lista: quitado }));
+      if (e.informe?.quedan.length) partes.push(t("quedanDatos"));
+      else if (e.informe?.datos.length) partes.push(t("datosBorrados"));
       return [t("listo"), ...partes].join(" · ");
     }
     case "revision": {
@@ -241,6 +246,7 @@ function pintarItem(e) {
       boton(t("revisar"), "primario", () => abrirRevision(e.datos.id)),
     );
   } else if (e.fase === "listo" && e.salida) {
+    if (e.informe) acc.append(boton(t("informe"), "fantasma", () => abrirInforme(e)));
     acc.append(
       boton(t("abrir"), "fantasma", () => api.abrir(e.salida)),
       boton(t("mostrar"), "", () => api.mostrar(e.salida)),
@@ -456,6 +462,171 @@ function atraparFoco(e, contenedor) {
     e.preventDefault();
     primero.focus();
   }
+}
+
+// ------------------------------------------------------------------ informe
+/** Orden y nombre de cada tipo de dato oculto. */
+const DATOS_OCULTOS = [
+  "ubicacion",
+  "dispositivo",
+  "fecha",
+  "autor",
+  "software",
+  "comentario",
+  "identificador",
+  "miniatura",
+  "otros",
+];
+const nombreDato = (d) => t("dato_" + d);
+const nombreArchivo = (ruta) => (ruta || "").split(/[\\/]/).pop();
+
+/**
+ * El informe por secciones: [{ titulo, lineas, aviso }]. Solo dice qué tipo de
+ * datos había, nunca su contenido.
+ */
+function seccionesInforme(e) {
+  const i = e.informe;
+  const orden = (l) => [...l].sort((a, b) => DATOS_OCULTOS.indexOf(a) - DATOS_OCULTOS.indexOf(b));
+  const secciones = [];
+  secciones.push({
+    titulo: t("infDatos"),
+    lineas: i.datos.length ? orden(i.datos).map(nombreDato) : [t("infSinDatos")],
+  });
+  secciones.push({
+    titulo: t("infComprobacion"),
+    lineas: [
+      i.quedan.length
+        ? t("infQuedan", { lista: orden(i.quedan).map(nombreDato).join(", ") })
+        : i.datos.length
+          ? t("infLimpio")
+          : t("infLimpioSin"),
+    ],
+    aviso: i.quedan.length > 0,
+    bien: i.quedan.length === 0,
+  });
+  const tapado = [];
+  if (i.caras[1]) tapado.push(t("infCaras", { n: i.caras[0], total: i.caras[1] }));
+  if (i.textos[1]) tapado.push(t("infTextos", { n: i.textos[0], total: i.textos[1] }));
+  if (i.zonas) tapado.push(t("infZonas", { n: i.zonas }));
+  if (i.palabras) tapado.push(t(i.silencio ? "infSilenciadas" : "infPitadas", { n: i.palabras }));
+  if (i.voz) tapado.push(t("infVoz"));
+  if (i.quitado[0]) tapado.push(t("infPistas", { n: i.quitado[0] }));
+  if (i.quitado[1]) tapado.push(t("infSubtitulos", { n: i.quitado[1] }));
+  secciones.push({ titulo: t("infTapado"), lineas: tapado.length ? tapado : [t("infNada")] });
+  return secciones;
+}
+
+/** El informe como texto, para copiarlo o guardarlo. */
+function textoInforme(e) {
+  const fecha = new Date().toLocaleString(idiomaActual);
+  const cab = [
+    t("infTitulo", { nombre: e.datos.nombre }),
+    "",
+    `${t("infOriginal")}: ${e.datos.nombre}`,
+    `${t("infGuardado")}: ${nombreArchivo(e.salida)}`,
+    `${t("infFecha")}: ${fecha} · Ombra ${$("version").textContent.replace(/^v/, "")}`,
+  ];
+  const cuerpo = seccionesInforme(e).flatMap((s) => ["", s.titulo, ...s.lineas.map((l) => `  - ${l}`)]);
+  return [...cab, ...cuerpo, "", t("infPrivado"), ""].join("\n");
+}
+
+let informeAbierto = null;
+function abrirInforme(e) {
+  const d = $("dlgInforme");
+  informeAbierto = e;
+  if (d.hidden) focoAntesDialogo = document.activeElement;
+  $("tituloInf").textContent = t("infTitulo", { nombre: e.datos.nombre });
+  const cuerpo = $("infCuerpo");
+  cuerpo.replaceChildren();
+  const archivos = document.createElement("dl");
+  archivos.className = "informe-archivos";
+  for (const [k, v] of [
+    [t("infOriginal"), e.datos.nombre],
+    [t("infGuardado"), nombreArchivo(e.salida)],
+  ]) {
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    archivos.append(dt, dd);
+  }
+  cuerpo.append(archivos);
+  for (const s of seccionesInforme(e)) {
+    const sec = document.createElement("section");
+    sec.className = "informe-seccion" + (s.aviso ? " aviso" : "") + (s.bien ? " bien" : "");
+    const h = document.createElement("h3");
+    h.textContent = s.titulo;
+    const ul = document.createElement("ul");
+    for (const l of s.lineas) {
+      const li = document.createElement("li");
+      li.textContent = l;
+      ul.append(li);
+    }
+    sec.append(h, ul);
+    cuerpo.append(sec);
+  }
+  const nota = document.createElement("p");
+  nota.className = "rev-vacio";
+  nota.textContent = t("infPrivado");
+  cuerpo.append(nota);
+  $("infEstado").textContent = "";
+  d.hidden = false;
+  $("infGuardar").focus();
+}
+
+function cerrarInforme() {
+  const d = $("dlgInforme");
+  if (d.hidden) return;
+  d.hidden = true;
+  informeAbierto = null;
+  focoAntesDialogo?.focus?.();
+}
+
+async function copiarTexto(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch {
+    // sin permiso para el portapapeles: a la antigua
+    const area = document.createElement("textarea");
+    area.value = texto;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+function prepararInforme() {
+  $("infCerrar").addEventListener("click", cerrarInforme);
+  $("dlgInforme").addEventListener("click", (e) => {
+    if (e.target === $("dlgInforme")) cerrarInforme();
+  });
+  $("dlgInforme").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cerrarInforme();
+    }
+    atraparFoco(e, $("dlgInforme"));
+  });
+  $("infCopiar").addEventListener("click", async () => {
+    if (!informeAbierto) return;
+    $("infEstado").textContent = (await copiarTexto(textoInforme(informeAbierto))) ? t("copiado") : t("noCopiado");
+  });
+  $("infGuardar").addEventListener("click", async () => {
+    if (!informeAbierto) return;
+    try {
+      const donde = await api.guardarInforme(textoInforme(informeAbierto), informeAbierto.salida);
+      if (donde) $("infEstado").textContent = t("informeGuardado", { nombre: nombreArchivo(donde) });
+    } catch (err) {
+      $("infEstado").textContent = String(err);
+    }
+  });
 }
 
 function prepararAccesibilidad() {
@@ -1544,6 +1715,7 @@ async function iniciar() {
   });
   prepararRevision();
   prepararAccesibilidad();
+  prepararInforme();
   await api.alDescargar((p) => {
     modelo.avance = p.avance;
     if (modelo.estado === "descargando") pintarModelo();
@@ -1605,6 +1777,7 @@ async function iniciar() {
     if (p.codificador) e.codificador = p.codificador;
     if (p.salida) e.salida = p.salida;
     if (p.mensaje) e.mensaje = p.mensaje;
+    if (p.informe) e.informe = p.informe;
     pintarItem(e);
     if (p.fase === "revision" && rev.autoAbrir && !rev.id && !rev.abriendo) abrirRevision(p.id);
     if (rev.datos) pintarResumenRevision();

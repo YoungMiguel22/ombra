@@ -163,12 +163,41 @@ fn main() {
         }
         let voz = whisper.as_ref().and_then(|w| w.as_ref()).map(|w| w as &dyn Transcriptor);
         let detectores = Detectores { caras: caras.as_deref(), texto: texto.as_deref(), voz };
+        let mut informe = None;
         let mut emitir = |p: ombra_motor::Progreso| {
             print!("\r   {:<10} {:>3} %   ", nombre_fase(idioma, p.fase), (p.avance * 100.0).round());
             let _ = std::io::stdout().flush();
+            if p.informe.is_some() {
+                informe = p.informe;
+            }
         };
         match procesar_archivo(ruta, &op, &detectores, &mut emitir, &Control::new()) {
-            Ok(s) => println!("\n   -> {}", s.display()),
+            Ok(s) => {
+                println!("\n   -> {}", s.display());
+                if let Some(i) = informe {
+                    let lista = |l: &[ombra_motor::informe::Dato]| {
+                        l.iter().map(|d| d.nombre(idioma)).collect::<Vec<_>>().join(", ")
+                    };
+                    if !i.quedan.is_empty() {
+                        println!(
+                            "   {} {}",
+                            tr(
+                                idioma,
+                                "ATENCIÓ: encara té dades ocultes:",
+                                "ATENCIÓN: aún tiene datos ocultos:",
+                                "WARNING: still has hidden data:"
+                            ),
+                            lista(&i.quedan)
+                        );
+                    } else if !i.datos.is_empty() {
+                        println!(
+                            "   {} {}",
+                            tr(idioma, "dades ocultes esborrades:", "datos ocultos borrados:", "hidden data removed:"),
+                            lista(&i.datos)
+                        );
+                    }
+                }
+            }
             Err(e) => {
                 errores += 1;
                 println!("\n   {}", e.mensaje(idioma));

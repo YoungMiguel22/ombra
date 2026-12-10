@@ -6,6 +6,7 @@ pub mod detector;
 pub mod ffmpeg;
 pub mod foto;
 pub mod imagen;
+pub mod informe;
 pub mod modelo;
 pub mod procesar;
 pub mod revision;

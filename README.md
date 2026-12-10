@@ -97,6 +97,18 @@ waiting, the next one opens. When you choose **Save directly** in the settings, 
 and every suggested word is covered without asking: handy for large batches. With many files
 waiting, *Save all* in the list saves them all at once.
 
+## Report
+
+When a file is finished, **Report** shows what was done with it:
+
+- **Hidden data the original had**: location (GPS), phone or camera model, date, author, serial
+  numbers, a small copy of the uncovered photo inside the file…
+- **Check**: Ombra reads the saved file again and confirms that none of that data is left.
+- **What was covered**: faces, text, areas, bleeped words, changed voice and removed tracks.
+
+The report only says what kind of data there was, never its content. It can be copied or saved as a
+text file, for example to keep a record of the work.
+
 ## Accessibility
 
 The accessibility button at the top right (or <kbd>F1</kbd>) opens:
