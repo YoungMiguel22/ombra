@@ -14,4 +14,17 @@ fn main() {
             );
         }
     }
+
+    // Mac: whisper.cpp (Metal) usa `@available`, que necesita
+    // `___isPlatformVersionAtLeast` de la librería de compilador de clang.
+    // Rust enlaza sin las librerías por defecto, así que hay que añadirla.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let salida = std::process::Command::new("xcrun")
+            .args(["clang", "--print-resource-dir"])
+            .output()
+            .expect("no se encuentra clang (xcrun)");
+        let dir = String::from_utf8_lossy(&salida.stdout).trim().to_string();
+        println!("cargo:rustc-link-search=native={dir}/lib/darwin");
+        println!("cargo:rustc-link-lib=static=clang_rt.osx");
+    }
 }
