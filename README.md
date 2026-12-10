@@ -65,6 +65,7 @@ names). When that happens, Ombra says so in the review and when it finishes.
 
 HDR videos (the default on iPhones and many Android phones, including Dolby Vision) are saved in
 standard colour (SDR), so they look right on any screen and in any app instead of grey and washed out.
+Photos and videos taken with the phone upright or upside down are saved the right way up.
 
 ## Review before saving
 

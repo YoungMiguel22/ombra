@@ -885,3 +885,110 @@ fn se_puede_escuchar_un_trozo_tal_cual_y_como_quedara() {
     assert!(energia(&t, sr, 220.0) > 10.0 * energia(&t, sr, 1000.0));
     let _ = std::fs::remove_dir_all(d);
 }
+
+/// En qué esquinas hay rojo (la marca de las pruebas de giro).
+fn esquinas_rojas(f: &[u8], w: usize, h: usize) -> Vec<&'static str> {
+    let rojo = |x: usize, y: usize| {
+        let k = (y * w + x) * 3;
+        f[k] > 180 && f[k + 2] < 90
+    };
+    [("arriba-izq", 5, 5), ("arriba-der", w - 6, 5), ("abajo-izq", 5, h - 6), ("abajo-der", w - 6, h - 6)]
+        .into_iter()
+        .filter(|(_, x, y)| rojo(*x, *y))
+        .map(|(n, _, _)| n)
+        .collect()
+}
+
+/// Detector simulado que no encuentra caras, pero apunta en qué esquinas ve la
+/// marca roja (para saber si al análisis le llegan las imágenes derechas).
+#[derive(Default)]
+struct MiraEsquinas(std::sync::Mutex<Vec<Vec<&'static str>>>);
+impl Detector for MiraEsquinas {
+    fn detectar(&self, img: &Imagen, _alta: bool) -> Resultado<Vec<Cara>> {
+        self.0.lock().unwrap().push(esquinas_rojas(&img.data, img.w, img.h));
+        Ok(Vec::new())
+    }
+}
+
+impl MiraEsquinas {
+    /// Lo que ha visto (y lo olvida).
+    fn visto(&self) -> Vec<Vec<&'static str>> {
+        std::mem::take(&mut self.0.lock().unwrap())
+    }
+}
+
+#[test]
+fn fotos_giradas_del_movil_salen_derechas() {
+    // guardadas apaisadas (320x240) con la marca arriba a la izquierda y la orden
+    // de girarlas 90° a la derecha: el HEIC como un iPhone (en el contenedor y en
+    // el EXIF a la vez, que no se debe aplicar dos veces) y el JPG solo en el EXIF
+    let d = carpeta("fotos-giradas");
+    let op = Opciones { voz: PresetVoz::Ninguna, texto: false, ..opciones() };
+    for nombre in ["girada.heic", "girada.jpg"] {
+        let entrada = d.join(nombre);
+        std::fs::copy(format!("{}/tests/datos/{nombre}", env!("CARGO_MANIFEST_DIR")), &entrada).unwrap();
+        let mira = MiraEsquinas::default();
+        let a = analizar(&entrada, &op, &Detectores::caras(&mira), &mut |_| {}, &Control::new()).unwrap();
+        assert_eq!((a.w, a.h), (240, 320), "{nombre}: tamaño analizado");
+        let visto = mira.visto();
+        assert!(!visto.is_empty() && visto.iter().all(|e| e == &["arriba-der"]), "{nombre}: análisis {visto:?}");
+        let salida = guardar(&entrada, &a, &Plan::default(), &op, &mut |_| {}, &Control::new()).unwrap();
+        let img = image::open(&salida).unwrap().to_rgb8();
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        assert_eq!((w, h), (240, 320), "{nombre}: tamaño guardado");
+        assert_eq!(esquinas_rojas(img.as_raw(), w, h), ["arriba-der"], "{nombre}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn videos_girados_del_movil_salen_derechos() {
+    let d = carpeta("videos-girados");
+    let base = d.join("base.mp4");
+    ff(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x2828c8:s=320x240:r=25:d=1[b];color=c=0xe61414:s=80x60:r=25[r];[b][r]overlay=0:0:shortest=1",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        base.to_str().unwrap(),
+    ]);
+    // giro (en el sentido de las agujas del reloj, como lo guardan los móviles) -> tamaño y esquina esperados
+    let casos = [("-90", (240, 320), "arriba-der"), ("180", (320, 240), "abajo-der"), ("90", (240, 320), "abajo-izq")];
+    let op = Opciones { voz: PresetVoz::Ninguna, texto: false, ..opciones() };
+    for (giro, tam, esquina) in casos {
+        let entrada = d.join(format!("girado{giro}.mp4"));
+        ff(&[
+            "-v",
+            "error",
+            "-y",
+            "-display_rotation:v:0",
+            giro,
+            "-i",
+            base.to_str().unwrap(),
+            "-c",
+            "copy",
+            entrada.to_str().unwrap(),
+        ]);
+        let mira = MiraEsquinas::default();
+        let a = analizar(&entrada, &op, &Detectores::caras(&mira), &mut |_| {}, &Control::new()).unwrap();
+        assert_eq!((a.w, a.h), tam, "giro {giro}: tamaño analizado");
+        let visto = mira.visto();
+        assert!(!visto.is_empty() && visto.iter().all(|e| e == &[esquina]), "giro {giro}: análisis {visto:?}");
+        // lo que se ve en la revisión
+        let vista = ffmpeg::fotograma(&entrada, 0.5, tam.0, tam.1, false).unwrap();
+        assert_eq!(esquinas_rojas(&vista, tam.0, tam.1), [esquina], "giro {giro}: revisión");
+        let salida = guardar(&entrada, &a, &Plan::default(), &op, &mut |_| {}, &Control::new()).unwrap();
+        let v = ffmpeg::informacion(&salida).unwrap().video.unwrap();
+        assert_eq!((v.w, v.h), tam, "giro {giro}: tamaño guardado");
+        let f = ffmpeg::fotograma(&salida, 0.5, tam.0, tam.1, false).unwrap();
+        assert_eq!(esquinas_rojas(&f, tam.0, tam.1), [esquina], "giro {giro}: guardado");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

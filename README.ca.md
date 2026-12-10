@@ -65,7 +65,7 @@ contenir noms). Quan passa, Ombra ho diu a la revisió i en acabar.
 
 Els vídeos HDR (els que graven per defecte l'iPhone i molts Android, també en Dolby Vision) es desen
 en color normal (SDR), perquè es vegin bé en qualsevol pantalla i programa, sense quedar grisos i
-apagats.
+apagats. Les fotos i els vídeos fets amb el mòbil en vertical o del revés es desen drets.
 
 ## Revisió abans de desar
 

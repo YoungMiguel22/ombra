@@ -66,7 +66,8 @@ De un vídeo se conserva solo la primera pista de audio, y las pistas de subtít
 
 Los vídeos HDR (los que graban por defecto el iPhone y muchos Android, también en Dolby Vision) se
 guardan en color normal (SDR), para que se vean bien en cualquier pantalla y programa, sin quedar
-grises y apagados.
+grises y apagados. Las fotos y los vídeos hechos con el móvil en vertical o del revés se guardan
+derechos.
 
 ## Revisión antes de guardar
 
