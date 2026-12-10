@@ -1050,6 +1050,8 @@ function alternarCara(id) {
 function pintarCapa() {
   if (!rev.datos) return;
   const capa = $("revCapa");
+  // la zona con el foco lo conserva aunque se rehaga la capa
+  const enfocada = document.activeElement?.closest?.(".rev-caja.manual")?.dataset.zona;
   capa.querySelectorAll(".rev-caja").forEach((c) => c.remove());
   for (const c of rev.cajas) {
     const b = document.createElement("button");
@@ -1069,11 +1071,19 @@ function pintarCapa() {
   rev.manuales.forEach((z, i) => {
     if (rev.f < z.desde || rev.f > z.hasta) return;
     // las que siguen el movimiento están donde diga el último fotograma pedido
-    const caja = z.seguida ? rev.enSeguidas?.get(z.seguida) : z.caja;
+    const caja = cajaDeZona(z);
     if (!caja) return;
     const d = document.createElement("div");
     d.className = "rev-caja manual" + (z.seguida ? " seguida" : "");
+    d.dataset.zona = String(i);
+    d.tabIndex = 0;
+    d.setAttribute("role", "button");
+    d.setAttribute("aria-roledescription", t("zonaRol"));
+    d.setAttribute("aria-label", `${t("zonaN", { n: i + 1 })}: ${posicionZona(caja)}`);
+    d.setAttribute("aria-describedby", "revAyudaZonas");
     situar(d, caja);
+    d.addEventListener("keydown", (e) => teclaZona(e, i));
+    d.addEventListener("pointerdown", (e) => arrastrarZona(e, i));
     const x = document.createElement("button");
     x.type = "button";
     x.className = "rev-quitar";
@@ -1084,14 +1094,140 @@ function pintarCapa() {
     x.addEventListener("click", () => quitarZona(i));
     d.append(x);
     capa.append(d);
+    if (enfocada === String(i)) d.focus();
   });
 }
 
-function quitarZona(i) {
+/** Dónde está la zona en el fotograma actual (las que siguen el movimiento se mueven). */
+function cajaDeZona(z) {
+  return z.seguida ? rev.enSeguidas?.get(z.seguida) : z.caja;
+}
+
+/** "a 25 % de la izquierda y 30 % de arriba, 20 % × 15 %" (para lectores de pantalla). */
+function posicionZona([x1, y1, x2, y2]) {
+  const pct = (v, total) => `${Math.round((v / total) * 100)} %`;
+  return t("zonaPosicion", {
+    x: pct(x1, rev.datos.ancho),
+    y: pct(y1, rev.datos.alto),
+    ancho: pct(x2 - x1, rev.datos.ancho),
+    alto: pct(y2 - y1, rev.datos.alto),
+  });
+}
+
+/** Tamaño mínimo de una zona (lo mismo que al dibujarla con el ratón). */
+function minimoZona() {
+  return Math.max(rev.datos.ancho, rev.datos.alto) * 0.012;
+}
+
+/** Pone la zona en una caja nueva, dentro de la imagen. Las que seguían el movimiento se quedan quietas. */
+function moverZona(i, [x1, y1, x2, y2], pedir = true) {
+  const z = rev.manuales[i];
+  const { ancho, alto } = rev.datos;
+  const w = Math.min(ancho, Math.max(minimoZona(), x2 - x1));
+  const h = Math.min(alto, Math.max(minimoZona(), y2 - y1));
+  x1 = Math.min(Math.max(0, x1), ancho - w);
+  y1 = Math.min(Math.max(0, y1), alto - h);
+  const dejaDeSeguir = !!z.seguida;
+  z.caja = [x1, y1, x1 + w, y1 + h];
+  z.seguida = null;
+  const el = $("revCapa").querySelector(`.rev-caja.manual[data-zona="${i}"]`);
+  if (el) {
+    situar(el, z.caja);
+    el.classList.remove("seguida");
+    el.setAttribute("aria-label", `${t("zonaN", { n: i + 1 })}: ${posicionZona(z.caja)}`);
+  }
+  if (dejaDeSeguir) pintarZonas();
+  pintarResumenRevision();
+  if (pedir) pedirFotograma();
+  return dejaDeSeguir;
+}
+
+/** Flechas: mover (con Mayús, más). Alt o Ctrl + flechas: tamaño. Supr: quitar. */
+function teclaZona(e, i) {
+  const z = rev.manuales[i];
+  const caja = z && cajaDeZona(z);
+  if (!caja) return;
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    quitarZona(i, true);
+    return;
+  }
+  const flechas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const f = flechas[e.key];
+  if (!f) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const paso = Math.max(rev.datos.ancho, rev.datos.alto) * (e.shiftKey ? 0.05 : 0.01);
+  const [dx, dy] = [f[0] * paso, f[1] * paso];
+  const [x1, y1, x2, y2] = caja;
+  const tamano = e.altKey || e.ctrlKey || e.metaKey;
+  const dejaDeSeguir = moverZona(i, tamano ? [x1, y1, x2 + dx, y2 + dy] : [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
+  clearTimeout(teclaZona.espera);
+  teclaZona.espera = setTimeout(() => {
+    const ahora = rev.manuales[i]?.caja;
+    if (ahora) anunciar((dejaDeSeguir ? `${t("yaNoSigue")} ` : "") + posicionZona(ahora));
+  }, 250);
+}
+
+/** Arrastrar una zona ya dibujada la mueve. */
+function arrastrarZona(e, i) {
+  if (e.button !== 0 || e.target.closest(".rev-quitar")) return;
+  e.stopPropagation();
+  const caja = cajaDeZona(rev.manuales[i]);
+  if (!caja) return;
+  const el = e.currentTarget;
+  const marco = $("revCapa").getBoundingClientRect();
+  const [ox, oy] = [e.clientX, e.clientY];
+  el.setPointerCapture(e.pointerId);
+  el.classList.add("moviendo");
+  const mover = (ev) => {
+    const dx = ((ev.clientX - ox) / marco.width) * rev.datos.ancho;
+    const dy = ((ev.clientY - oy) / marco.height) * rev.datos.alto;
+    // el fotograma se pide al soltar: si llega antes, se rehace la capa y se pierde el arrastre
+    moverZona(i, [caja[0] + dx, caja[1] + dy, caja[2] + dx, caja[3] + dy], false);
+  };
+  const soltar = () => {
+    el.classList.remove("moviendo");
+    pedirFotograma(true);
+    el.removeEventListener("pointermove", mover);
+    el.removeEventListener("pointerup", soltar);
+    el.removeEventListener("pointercancel", soltar);
+  };
+  el.addEventListener("pointermove", mover);
+  el.addEventListener("pointerup", soltar);
+  el.addEventListener("pointercancel", soltar);
+}
+
+/** Zona nueva en el centro de la imagen, lista para moverla con el teclado. */
+function nuevaZona() {
+  if (!rev.datos) return;
+  const { ancho, alto } = rev.datos;
+  const lado = Math.min(ancho, alto) * 0.25;
+  const [x1, y1] = [(ancho - lado) / 2, (alto - lado) / 2];
+  rev.manuales.push({ caja: [x1, y1, x1 + lado, y1 + lado], desde: 0, hasta: ultimo(), marcada: rev.f });
+  const i = rev.manuales.length - 1;
+  pintarZonas();
+  pintarResumenRevision();
+  pedirFotograma(true);
+  pintarCapa();
+  $("revCapa").querySelector(`.rev-caja.manual[data-zona="${i}"]`)?.focus();
+  anunciar(`${t("zonaAnadida", { n: i + 1 })} ${t("ayudaZonas")}`);
+}
+
+/** Quita una zona; con `teclado`, el foco pasa a la siguiente (o al botón de añadir). */
+function quitarZona(i, teclado = false) {
   rev.manuales.splice(i, 1);
   pintarZonas();
   pintarResumenRevision();
   pedirFotograma(true);
+  if (teclado) {
+    pintarCapa();
+    const capa = $("revCapa");
+    const siguiente =
+      capa.querySelector(`.rev-caja.manual[data-zona="${i}"]`) ?? capa.querySelector(`.rev-caja.manual[data-zona="${i - 1}"]`);
+    (siguiente ?? $("revNuevaZona")).focus();
+    anunciar(t("zonaQuitada"));
+  }
 }
 
 /** Arrastrar sobre la imagen dibuja una zona nueva para tapar. */
@@ -1670,7 +1806,7 @@ function prepararRevision() {
       cerrarRevision();
       return;
     }
-    const enCampo = e.target.matches("input, select, textarea, [role=radio]");
+    const enCampo = e.target.matches("input, select, textarea, [role=radio], .rev-caja.manual");
     if (esVideo() && !enCampo && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       const paso = e.shiftKey ? Math.max(1, Math.round(rev.datos.fps)) : 1;
@@ -1693,6 +1829,7 @@ function prepararRevision() {
   });
   new ResizeObserver(encajar).observe($("revEscenario"));
   prepararDibujo();
+  $("revNuevaZona").addEventListener("click", nuevaZona);
 }
 
 // ------------------------------------------------------------------ inicio

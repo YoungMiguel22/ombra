@@ -80,6 +80,8 @@ encontrado:
   (la periodista, el nombre de una tienda que no importa…) con un clic en la lista o en la propia
   imagen.
 - **Tapa cualquier otra cosa** arrastrando sobre la imagen: un tatuaje, un uniforme, un objeto…
+  Las zonas se pueden mover arrastrándolas, y también con el teclado: *Añadir zona* pone una en el
+  centro, las flechas la mueven, <kbd>Alt</kbd> + flechas cambian su tamaño y <kbd>Supr</kbd> la quita.
   En los vídeos, cada zona añadida puede tapar todo el vídeo o solo un tramo (*Empieza aquí* /
   *Termina aquí*), y puede **seguir el movimiento** de lo que hay debajo (una matrícula que pasa,
   alguien que camina).
@@ -125,7 +127,7 @@ El botón de accesibilidad de arriba a la derecha (o <kbd>F1</kbd>) abre:
 
 Todo se puede usar con el teclado (<kbd>Ctrl</kbd>+<kbd>O</kbd> elegir archivos,
 <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> elegir carpeta, <kbd>Ctrl</kbd>+<kbd>↵</kbd> guardar en la
-revisión, <kbd>Esc</kbd> cerrar) y con lectores de pantalla: cada control tiene nombre, las barras de
+revisión, <kbd>Esc</kbd> cerrar; en la revisión también se añaden, mueven y quitan zonas) y con lectores de pantalla: cada control tiene nombre, las barras de
 progreso dicen cuánto lleva cada archivo y Ombra avisa cuando uno termina, da error o está listo
 para revisar.
 

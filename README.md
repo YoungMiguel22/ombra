@@ -76,7 +76,9 @@ When a file has been analysed, the review screen opens with everything Ombra fou
 - **Every face and every text, with its thumbnail.** Choose which ones are covered and which stay
   visible (the interviewer, the name of a shop that doesn't matter…) with one click on the list
   or on the image.
-- **Cover anything else** by dragging over the image: a tattoo, a uniform, an object… In videos,
+- **Cover anything else** by dragging over the image: a tattoo, a uniform, an object… Areas can
+  be moved by dragging them, and also with the keyboard: *Add area* puts one in the middle, the
+  arrows move it, <kbd>Alt</kbd> + arrows resize it and <kbd>Delete</kbd> removes it. In videos,
   each added area can cover the whole clip or only a stretch of it (*Starts here* / *Ends here*), and
   it can **follow the movement** of what is under it (a passing licence plate, someone walking).
 - **Merge faces**: if the same person appears twice and shows up as two faces, merge them and
@@ -121,7 +123,7 @@ The accessibility button at the top right (or <kbd>F1</kbd>) opens:
 
 Everything works with the keyboard (<kbd>Ctrl</kbd>+<kbd>O</kbd> choose files,
 <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> choose a folder, <kbd>Ctrl</kbd>+<kbd>↵</kbd> save in the
-review, <kbd>Esc</kbd> close), and with screen readers: every control has a name, progress bars say
+review, <kbd>Esc</kbd> close; in the review, areas can also be added, moved and removed), and with screen readers: every control has a name, progress bars say
 how far each file has got, and Ombra announces when a file is done, has an error or is ready to
 review.
 

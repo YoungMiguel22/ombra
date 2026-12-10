@@ -77,6 +77,8 @@ Quan un fitxer està analitzat, s'obre la pantalla de revisió amb tot el que Om
   (la periodista, el nom d'una botiga que no importa…) amb un clic a la llista o a la mateixa
   imatge.
 - **Tapa qualsevol altra cosa** arrossegant sobre la imatge: un tatuatge, un uniforme, un objecte…
+  Les zones es poden moure arrossegant-les, i també amb el teclat: *Afegeix una zona* en posa una al
+  mig, les fletxes la mouen, <kbd>Alt</kbd> + fletxes en canvien la mida i <kbd>Supr</kbd> la treu.
   Als vídeos, cada zona afegida pot tapar tot el vídeo o només un tram (*Comença aquí* / *Acaba
   aquí*), i pot **seguir el moviment** del que hi ha a sota (una matrícula que passa, algú que
   camina).
@@ -120,7 +122,7 @@ El botó d'accessibilitat de dalt a la dreta (o <kbd>F1</kbd>) obre:
 
 Tot es pot fer servir amb el teclat (<kbd>Ctrl</kbd>+<kbd>O</kbd> triar fitxers,
 <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd> triar carpeta, <kbd>Ctrl</kbd>+<kbd>↵</kbd> desar a la
-revisió, <kbd>Esc</kbd> tancar) i amb lectors de pantalla: cada control té nom, les barres de progrés
+revisió, <kbd>Esc</kbd> tancar; a la revisió també s'hi afegeixen, mouen i treuen zones) i amb lectors de pantalla: cada control té nom, les barres de progrés
 diuen per on va cada fitxer i Ombra avisa quan un acaba, dona error o està llest per revisar.
 
 ## Idiomes
