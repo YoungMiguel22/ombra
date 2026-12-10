@@ -1,6 +1,12 @@
 [Desktop Entry]
 Categories={{categories}}
 Comment={{comment}}
+Comment[ca]=Anonimitza cares, text i veus en fotos, vídeos i àudios
+Comment[es]=Anonimiza caras, texto y voces en fotos, vídeos y audios
+Comment[eu]=Anonimizatu aurpegiak, testuak eta ahotsak argazki, bideo eta audioetan
+Comment[fr]=Anonymisez visages, textes et voix dans les photos, vidéos et audios
+Comment[gl]=Anonimiza caras, texto e voces en fotos, vídeos e audios
+Comment[pt]=Anonimize rostos, texto e vozes em fotos, vídeos e áudios
 Exec={{exec}} %F
 StartupWMClass={{exec}}
 Icon={{icon}}

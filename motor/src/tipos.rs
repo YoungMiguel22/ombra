@@ -223,20 +223,33 @@ impl Progreso {
     }
 }
 
-/// Idiomas de la aplicación: "ca" (català), "es" (castellano), "en" (English).
+/// Idiomas de la aplicación: català, castellano, English, euskara, français,
+/// galego y português ("ca", "es", "en", "eu", "fr", "gl", "pt").
 pub fn idioma_valido(s: &str) -> &'static str {
     match s.get(..2).unwrap_or("").to_ascii_lowercase().as_str() {
         "ca" => "ca",
         "es" => "es",
+        "eu" => "eu",
+        "fr" => "fr",
+        "gl" => "gl",
+        "pt" => "pt",
         _ => "en",
     }
 }
 
-/// Elige el texto en el idioma pedido (ca / es / en).
+/// Elige el texto en el idioma pedido. Los textos en euskara, français, galego
+/// y português están en `traducciones.rs`, buscados por el texto en castellano.
 pub fn tr(idioma: &str, ca: &'static str, es: &'static str, en: &'static str) -> &'static str {
+    let otro = |i: usize, si_falta: &'static str| {
+        crate::traducciones::OTROS.iter().find(|(clave, _)| *clave == es).map_or(si_falta, |(_, t)| t[i])
+    };
     match idioma_valido(idioma) {
         "ca" => ca,
         "es" => es,
+        "gl" => otro(0, es),
+        "eu" => otro(1, es),
+        "fr" => otro(2, en),
+        "pt" => otro(3, es),
         _ => en,
     }
 }

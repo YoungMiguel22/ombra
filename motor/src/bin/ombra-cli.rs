@@ -3,8 +3,8 @@
 //!   ombra-cli foto.jpg video.mp4 carpeta/ [--voz neutra|grave|aguda|robot|ninguna]
 //!                 [--efecto pixelar|desenfocar|negro] [--precision normal|alta]
 //!                 [--texto si|no] [--pitido pitido|silencio|ninguno]
-//!                 [--calidad normal|alta|reducida] [--gpu si|no] [--idioma-voz auto|ca|es|en]
-//!                 [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en]
+//!                 [--calidad normal|alta|reducida] [--gpu si|no] [--idioma-voz auto|ca|es|en|eu|fr|gl|pt]
+//!                 [--salida CARPETA] [--confianza 0.45] [--idioma ca|es|en|eu|fr|gl|pt]
 //!
 //! El idioma de los mensajes sale de --idioma, de OMBRA_IDIOMA o de LANG.
 
@@ -236,36 +236,36 @@ fn salir(idioma: &str, msg: &str) -> ! {
              \x20 --precision normal|alta                  alta = troba cares petites en vídeos (més lent)\n\
              \x20 --texto si|no                            tapar també el text: matrícules, cartells... (per defecte: si)\n\
              \x20 --pitido pitido|silencio|ninguno         dades personals dites en veu alta (per defecte: pitido)\n\
-             \x20 --idioma-voz auto|ca|es|en               idioma del que es diu (per defecte: auto)\n\
+             \x20 --idioma-voz auto|ca|es|en|eu|fr|gl|pt   idioma del que es diu (per defecte: auto)\n\
              \x20 --calidad normal|alta|reducida           qualitat del que es desa (reducida = fitxers petits)\n\
-             \x20 --gpu si|no                              fer servir la targeta gràfica per desar vídeo (per defecte: si)\n\
+             \x20 --gpu si|no                              fer servir la targeta gràfica: transcriure i desar vídeo (per defecte: si)\n\
              \x20 --salida CARPETA                         on es desa (per defecte: al costat de l'original)\n\
              \x20 --confianza 0.45                         més baix = troba més cares\n\
-             \x20 --idioma ca|es|en                        idioma dels missatges",
+             \x20 --idioma ca|es|en|eu|fr|gl|pt            idioma dels missatges",
             "Uso: ombra-cli ARCHIVOS_O_CARPETAS... [opciones]\n\n\
              \x20 --voz neutra|grave|aguda|robot|ninguna   cambio de voz (por defecto: neutra)\n\
              \x20 --efecto pixelar|desenfocar|negro        cómo se tapan las caras (por defecto: pixelar)\n\
              \x20 --precision normal|alta                  alta = encuentra caras pequeñas en vídeos (más lento)\n\
              \x20 --texto si|no                            tapar también el texto: matrículas, carteles... (por defecto: si)\n\
              \x20 --pitido pitido|silencio|ninguno         datos personales dichos en voz alta (por defecto: pitido)\n\
-             \x20 --idioma-voz auto|ca|es|en               idioma de lo que se dice (por defecto: auto)\n\
+             \x20 --idioma-voz auto|ca|es|en|eu|fr|gl|pt   idioma de lo que se dice (por defecto: auto)\n\
              \x20 --calidad normal|alta|reducida           calidad de lo que se guarda (reducida = archivos pequeños)\n\
-             \x20 --gpu si|no                              usar la tarjeta gráfica para guardar vídeo (por defecto: si)\n\
+             \x20 --gpu si|no                              usar la tarjeta gráfica: transcribir y guardar vídeo (por defecto: si)\n\
              \x20 --salida CARPETA                         dónde se guarda (por defecto: junto al original)\n\
              \x20 --confianza 0.45                         más bajo = encuentra más caras\n\
-             \x20 --idioma ca|es|en                        idioma de los mensajes",
+             \x20 --idioma ca|es|en|eu|fr|gl|pt            idioma de los mensajes",
             "Usage: ombra-cli FILES_OR_FOLDERS... [options]\n\n\
              \x20 --voz neutra|grave|aguda|robot|ninguna   voice change (default: neutra = another person)\n\
              \x20 --efecto pixelar|desenfocar|negro        how faces are covered (default: pixelar = pixelate)\n\
              \x20 --precision normal|alta                  alta = finds small faces in videos (slower)\n\
              \x20 --texto si|no                            also cover text: licence plates, signs... (default: si)\n\
              \x20 --pitido pitido|silencio|ninguno         spoken personal data: bleep, silence or none (default: pitido)\n\
-             \x20 --idioma-voz auto|ca|es|en               language that is spoken (default: auto)\n\
+             \x20 --idioma-voz auto|ca|es|en|eu|fr|gl|pt   language that is spoken (default: auto)\n\
              \x20 --calidad normal|alta|reducida           output quality (reducida = small files)\n\
-             \x20 --gpu si|no                              use the graphics card to save video (default: si)\n\
+             \x20 --gpu si|no                              use the graphics card: transcription and video saving (default: si)\n\
              \x20 --salida FOLDER                          where to save (default: next to the original)\n\
              \x20 --confianza 0.45                         lower = finds more faces\n\
-             \x20 --idioma ca|es|en                        message language",
+             \x20 --idioma ca|es|en|eu|fr|gl|pt            message language",
         )
     );
     std::process::exit(if msg.is_empty() { 0 } else { 2 })

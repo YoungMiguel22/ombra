@@ -1,6 +1,7 @@
 ; Ganchos del instalador de Windows (NSIS).
 ; - Guarda el idioma elegido en el asistente (código LANGID: 1027 català,
-;   1034 castellano, 1033 English) para que Ombra se abra en ese idioma.
+;   1034 castellano, 1033 English, 1069 euskara, 1036 français, 1110 galego,
+;   2070 português) para que Ombra se abra en ese idioma.
 ; - Añade "Anonimizar con Ombra" al menú del botón derecho de las fotos, los
 ;   vídeos, los audios y las carpetas (en Windows 11, en "Mostrar más opciones").
 
@@ -27,6 +28,14 @@
     StrCpy $R9 "Anonimitza amb Ombra"
   StrCmp $LANGUAGE 1034 0 +2
     StrCpy $R9 "Anonimizar con Ombra"
+  StrCmp $LANGUAGE 1069 0 +2
+    StrCpy $R9 "Anonimizatu Ombrarekin"
+  StrCmp $LANGUAGE 1036 0 +2
+    StrCpy $R9 "Anonymiser avec Ombra"
+  StrCmp $LANGUAGE 1110 0 +2
+    StrCpy $R9 "Anonimizar con Ombra"
+  StrCmp $LANGUAGE 2070 0 +2
+    StrCpy $R9 "Anonimizar com o Ombra"
   !insertmacro OmbraMenuAlta "SystemFileAssociations\.jpg"
   !insertmacro OmbraMenuAlta "SystemFileAssociations\.jpeg"
   !insertmacro OmbraMenuAlta "SystemFileAssociations\.png"

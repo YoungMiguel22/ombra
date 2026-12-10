@@ -32,7 +32,7 @@
     ],
     "category": "Video",
     "shortDescription": "Anonymize faces, text and voices in photos, videos and audio",
-    "longDescription": "Finds and covers faces and text (licence plates, signs, documents), changes voices, bleeps spoken personal data and removes hidden metadata, with a review screen before saving. Everything is processed locally. Available in Catalan, Spanish and English.",
+    "longDescription": "Finds and covers faces and text (licence plates, signs, documents), changes voices, bleeps spoken personal data and removes hidden metadata, with a review screen before saving. Everything is processed locally. Available in Catalan, Spanish, English, Basque, French, Galician and Portuguese.",
     "copyright": "Copyright © 2026 Miguel Ortega",
     "publisher": "Miguel Ortega",
     "icon": [
@@ -55,14 +55,23 @@
         "languages": [
           "Catalan",
           "Spanish",
-          "English"
+          "English",
+          "Basque",
+          "French",
+          "Galician",
+          "Portuguese"
         ],
         "displayLanguageSelector": true,
         "customLanguageFiles": {
-          "Catalan": "nsis/Catalan.nsh"
+          "Catalan": "nsis/Catalan.nsh",
+          "Galician": "nsis/Galician.nsh",
+          "Basque": "nsis/Basque.nsh"
         },
         "installerHooks": "nsis/hooks.nsh"
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
     },
     "linux": {
       "deb": {

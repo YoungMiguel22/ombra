@@ -47,13 +47,14 @@ motor/                   biblioteca en Rust con todo el procesado (sin interfaz)
   src/ffmpeg.rs          lectura y escritura de vídeo y audio con ffmpeg
   src/foto.rs            fotos (orientación EXIF, guardar sin metadatos)
   src/procesar.rs        fotos, vídeos y audios de principio a fin (análisis en paralelo)
-  src/tipos.rs           tipos comunes y mensajes de error en los 3 idiomas
+  src/tipos.rs           tipos comunes y elección del idioma de los mensajes (`tr`)
+  src/traducciones.rs    mensajes en gallego, euskera, francés y portugués
   src/bin/ombra-cli.rs  herramienta de consola
   tests/                 pruebas
 src-tauri/               aplicación de escritorio (Tauri 2): ventana, cola, ajustes
-  nsis/                  instalador: textos en catalán y guardado del idioma elegido
+  nsis/                  instalador: textos en catalán, gallego y euskera, y guardado del idioma elegido
 ui/                      interfaz (HTML, CSS y JavaScript sin dependencias)
-  i18n.js                textos de la interfaz en los 3 idiomas
+  i18n.js                textos de la interfaz en los 7 idiomas
 scripts/preparar.*       descarga de los modelos y de ffmpeg (completo, para desarrollar)
 scripts/ffmpeg-minimo.sh compila el ffmpeg recortado que usan los instaladores
 ```
@@ -62,8 +63,11 @@ scripts/ffmpeg-minimo.sh compila el ffmpeg recortado que usan los instaladores
 
 - Interfaz: `ui/i18n.js` (un bloque por idioma).
 - Mensajes de error y diálogos: llamadas a `tr(idioma, "català", "castellano", "English")` en
-  `motor/src/tipos.rs` y `src-tauri/src/main.rs`.
-- Instalador de Windows: `src-tauri/nsis/Catalan.nsh` (el castellano y el inglés los trae Tauri).
+  el motor y en `src-tauri/src/main.rs`. Las versiones en gallego, euskera, francés y portugués
+  van en `motor/src/traducciones.rs`, buscadas por el texto en castellano. La prueba
+  `motor/tests/traducciones.rs` falla si algún `tr(` nuevo no tiene traducción.
+- Instalador de Windows: `src-tauri/nsis/Catalan.nsh`, `Galician.nsh` y `Basque.nsh` (el
+  castellano, el inglés, el francés y el portugués los trae Tauri).
 
 ## Publicar una versión
 

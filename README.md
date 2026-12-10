@@ -19,7 +19,7 @@
 
 <p align="center">
   Built with <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows, Mac and Linux · portable and installable ·
-  in Catalan, Spanish and English
+  in 7 languages
 </p>
 
 ---
@@ -49,7 +49,7 @@
 | Graphics card *(more options)* | Use it (faster speech transcription and video saving) · No |
 | Sensitivity *(more options)* | Low (fewer wrong boxes) · Normal · High (finds more faces) |
 | Transcription *(more options)* | Basic (included) · Accurate (downloaded once, 190 MB; better with names and Catalan) |
-| Spoken language *(more options)* | Detect · Català · Castellano · English |
+| Spoken language *(more options)* | Detect · Català · Castellano · English · Euskara · Français · Galego · Português |
 | Check for updates *(more options)* | Yes · No |
 
 ## Formats
@@ -129,7 +129,7 @@ review.
 
 ## Languages
 
-Ombra is available in **Catalan**, **Spanish** and **English**:
+Ombra is available in **Catalan**, **Spanish**, **English**, **Basque**, **French**, **Galician** and **Portuguese**:
 
 - **Windows installer**: the first thing it asks is the language, and the app opens in that language.
 - **Portable versions and .deb**: the first time it opens, a screen asks you to choose the

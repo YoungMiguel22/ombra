@@ -14,6 +14,7 @@ pub mod seguimiento;
 pub mod seguir;
 pub mod texto;
 pub mod tipos;
+pub mod traducciones;
 pub mod transcripcion;
 pub mod voz;
 

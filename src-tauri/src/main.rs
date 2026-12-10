@@ -37,7 +37,7 @@ struct Ajustes {
     precision: String,
     carpeta_salida: Option<String>,
     confianza: f32,
-    /// "ca", "es" o "en". `None` = aún no elegido: la interfaz lo pregunta al abrir.
+    /// "ca", "es", "en", "eu", "fr", "gl" o "pt". `None` = aún no elegido: la interfaz lo pregunta al abrir.
     idioma: Option<String>,
     /// revisar qué se tapa antes de guardar cada foto o vídeo
     revisar: bool,
@@ -155,6 +155,10 @@ fn idioma_del_instalador() -> Option<String> {
     let idioma = match id & 0x3ff {
         0x03 => "ca", // català (1027)
         0x0a => "es", // castellano (1034, 3082...)
+        0x2d => "eu", // euskara (1069)
+        0x0c => "fr", // français (1036...)
+        0x56 => "gl", // galego (1110)
+        0x16 => "pt", // português (2070, 1046)
         _ => "en",
     };
     Some(idioma.to_string())

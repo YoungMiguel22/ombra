@@ -19,7 +19,7 @@
 
 <p align="center">
   Fet amb <b>Rust</b> + <a href="https://tauri.app">Tauri 2</a> · Windows, Mac i Linux · portable i instal·lable ·
-  en català, castellà i anglès
+  en 7 idiomes
 </p>
 
 ---
@@ -49,7 +49,7 @@
 | Targeta gràfica *(més opcions)* | Fer-la servir (la veu es transcriu i els vídeos es desen més de pressa) · No |
 | Sensibilitat *(més opcions)* | Baixa (menys requadres equivocats) · Normal · Alta (troba més cares) |
 | Transcripció *(més opcions)* | Bàsica (inclosa) · Precisa (es baixa un cop, 190 MB; entén millor els noms i el català) |
-| Idioma del que es diu *(més opcions)* | Detectar · Català · Castellano · English |
+| Idioma del que es diu *(més opcions)* | Detectar · Català · Castellano · English · Euskara · Français · Galego · Português |
 | Buscar actualitzacions *(més opcions)* | Sí · No |
 
 ## Formats
@@ -127,7 +127,7 @@ diuen per on va cada fitxer i Ombra avisa quan un acaba, dona error o està lles
 
 ## Idiomes
 
-Ombra està en **català**, **castellà** i **anglès**:
+Ombra està en **català**, **castellà**, **anglès**, **basc**, **francès**, **gallec** i **portuguès**:
 
 - **Instal·lador de Windows**: el primer que pregunta és l'idioma, i l'aplicació ja s'obre en aquest idioma.
 - **Versions portables i .deb**: el primer cop que s'obre apareix una pantalla per triar l'idioma
