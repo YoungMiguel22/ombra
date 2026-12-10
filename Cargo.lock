@@ -3018,7 +3018,7 @@ dependencies = [
 
 [[package]]
 name = "ombra"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "ombra-motor",
  "serde",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "ombra-motor"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "image",
  "kamadak-exif",
