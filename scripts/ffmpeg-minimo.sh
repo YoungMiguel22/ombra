@@ -55,8 +55,18 @@ if [ "$SISTEMA" = windows ]; then
   ESTATICO=(--extra-ldflags=-static --extra-ldexeflags=-static "--extra-libs=-lmpg123 -lshlwapi")
 else
   if [ "$SISTEMA" = mac ]; then
-    # Homebrew: x264, lame y opus traen su versión estática (.a); dav1d se compila aquí
-    brew install nasm pkg-config meson ninja x264 lame opus mpg123
+    # Homebrew: x264, lame y opus traen su versión estática (.a); dav1d se compila aquí.
+    # Si brew avisa de algo (p. ej. enlaces de Python que ya existen) se sigue:
+    # más abajo se comprueba que estén las librerías que hacen falta.
+    brew install nasm pkg-config x264 lame opus mpg123 ||
+      echo "Aviso: brew install no terminó limpio; se comprueban las librerías más abajo"
+    # meson y ninja con pip, en un entorno aparte: con brew arrastran una versión
+    # de Python que en Mac Intel se compila desde cero y puede fallar al enlazar
+    if ! command -v meson >/dev/null || ! command -v ninja >/dev/null; then
+      python3 -m venv "$OBRA/herramientas"
+      "$OBRA/herramientas/bin/pip" install --quiet meson ninja
+      export PATH="$OBRA/herramientas/bin:$PATH"
+    fi
     GPU=(--enable-videotoolbox --enable-encoder=h264_videotoolbox)
   fi
   if [ ! -f "$PREFIJO/lib/libdav1d.a" ]; then
